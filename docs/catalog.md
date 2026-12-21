@@ -42,7 +42,7 @@ conflict manually and restart Pi. BTW never picks, moves or combines them.
 
 `/btw` sidechat prompts use the main session's active model. Before each subsequent prompt, BTW synchronizes its model selection with the main session, so a model change applies to the next sidechat prompt.
 
-This synchronization applies to model selection, not continuous synchronization of thinking levels. The sidechat starts with the main session's thinking level and preserves its own thinking level when synchronizing models. Helper summarization uses the main session's active model with thinking off.
+This synchronization applies to model selection, not continuous synchronization of thinking levels. The sidechat starts with the main session's thinking level and preserves its own thinking level when synchronizing models. Helper summarization requests thinking off on the main session's active model. Pi 1.10.0 enforces the model's minimum: GPT-6.3 Astra uses low effort even when off is requested (shown as minimal on Codex).
 
 ## Skills
 

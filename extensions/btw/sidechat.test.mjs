@@ -332,9 +332,10 @@ test("cross-cwd resume restores BTW import and thread from the persisted main fi
 		hasUI: false,
 		model,
 		modelRegistry: new ModelRegistry(runtime),
-		sessionManager: SessionManager.open(main.file, workspace.agentDir, workspace.root),
+		sessionManager: SessionManager.open(main.file, undefined, workspace.root),
 		getSystemPrompt: () => "",
 	};
+	assert.notEqual(ctx.sessionManager.getSessionDir(), path.dirname(main.file));
 	await onStart({}, ctx);
 	t.after(async () => { await onShutdown(); });
 	await command("Continue BTW", ctx);
