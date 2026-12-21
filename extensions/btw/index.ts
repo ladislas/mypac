@@ -1,6 +1,6 @@
 /**
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
 	buildSessionContext,
@@ -49,7 +49,6 @@ import {
 	type BtwImportSource,
 	type BtwLaunchAnchor,
 	type BtwRestoredState,
-	type BtwSidechatLocation,
 	type BtwSidechatState,
 } from "./sidechat.ts";
 
@@ -109,7 +108,6 @@ type SideSessionRuntime = {
 
 type BtwSidechatRuntime = {
 	sessionManager: SessionManager;
-	location: BtwSidechatLocation;
 	state: BtwSidechatState;
 	sessionKey: string;
 };
@@ -245,10 +243,6 @@ function getCurrentSessionKey(ctx: ExtensionContext | ExtensionCommandContext): 
 	return `${ctx.sessionManager.getSessionId()}:${getMainSessionFile(ctx) ?? ""}`;
 }
 
-function forceRewriteSidechat(sidechat: SessionManager): void {
-	(sidechat as unknown as { _rewriteFile?: () => void })._rewriteFile?.();
-}
-
 function readSidechatState(
 	ctx: ExtensionContext | ExtensionCommandContext,
 	sidechat: SessionManager,
@@ -259,6 +253,10 @@ function readSidechatState(
 			continue;
 		}
 		latestState = entry.data as BtwSidechatState | null;
+		if (latestState && (latestState.mainSessionId !== ctx.sessionManager.getSessionId() ||
+			(latestState.mainSessionFile && path.resolve(latestState.mainSessionFile) !== getMainSessionFile(ctx)))) {
+			throw new Error(`BTW paused. Conflicting session identity in ${sidechat.getSessionFile()}.`);
+		}
 	}
 	return normalizeSidechatState(
 		createBaseSidechatState(ctx.sessionManager.getSessionId(), getMainSessionFile(ctx)),
@@ -268,7 +266,6 @@ function readSidechatState(
 
 function appendSidechatEntry(sidechat: BtwSidechatRuntime, customType: string, data?: unknown): void {
 	sidechat.sessionManager.appendCustomEntry(customType, data);
-	forceRewriteSidechat(sidechat.sessionManager);
 }
 
 function persistSidechatState(
@@ -539,39 +536,44 @@ export default function (pi: ExtensionAPI) {
 	): BtwSidechatRuntime | null {
 		const createIfMissing = options.createIfMissing ?? true;
 		const sessionKey = getCurrentSessionKey(ctx);
-		const location = getBtwSidechatLocation(ctx.sessionManager.getSessionDir(), ctx.sessionManager.getSessionId());
-		const sidechatExists = existsSync(location.file);
-
-		if (!createIfMissing && !sidechatExists) {
-			activeSidechat = null;
-			return null;
-		}
-
-		if (activeSidechat && activeSidechat.sessionKey === sessionKey && existsSync(activeSidechat.location.file)) {
-			return activeSidechat;
-		}
-
-		const sessionManager = SessionManager.open(location.file, location.dir, ctx.cwd);
-		const header = sessionManager.getHeader();
 		const mainSessionFile = getMainSessionFile(ctx);
-		if (header && mainSessionFile && header.parentSession !== mainSessionFile) {
-			header.parentSession = mainSessionFile;
-			forceRewriteSidechat(sessionManager);
+		let sessionManager: SessionManager;
+		if (mainSessionFile) {
+			const id = ctx.sessionManager.getSessionId();
+			const location = getBtwSidechatLocation(path.dirname(mainSessionFile), id);
+			// Pi's session directory can point at a different worktree after resume.
+			const alternate = getBtwSidechatLocation(ctx.sessionManager.getSessionDir(), id);
+			const exists = existsSync(location.file);
+			if (alternate.file !== location.file && existsSync(alternate.file) &&
+				(!exists || realpathSync(alternate.file) !== realpathSync(location.file))) {
+				throw new Error(`BTW paused. Review both paths before continuing: ${location.file} and ${alternate.file}. No history was moved.`);
+			}
+			if (exists && activeSidechat?.sessionKey === sessionKey) return activeSidechat;
+			if (!exists) {
+				if (!createIfMissing) return null;
+				// Pi delays flushing custom-only sessions. Seed exclusively, then let Pi append.
+				mkdirSync(location.dir, { recursive: true });
+				const header = SessionManager.inMemory(ctx.cwd).getHeader();
+				writeFileSync(location.file, JSON.stringify({ ...header, parentSession: mainSessionFile }) + "\n", { flag: "wx" });
+			} else if (statSync(location.file).size === 0) {
+				throw new Error(`BTW paused. Review empty history: ${location.file}`);
+			}
+			sessionManager = SessionManager.open(location.file, location.dir, ctx.cwd);
+			const parent = sessionManager.getHeader()?.parentSession;
+			if (parent && path.resolve(parent) !== mainSessionFile) {
+				throw new Error(`BTW paused. ${location.file} belongs to ${parent}, not ${mainSessionFile}.`);
+			}
+		} else {
+			if (activeSidechat?.sessionKey === sessionKey) return activeSidechat;
+			if (!createIfMissing) return null;
+			sessionManager = SessionManager.inMemory(ctx.cwd);
 		}
 
 		activeSidechat = {
 			sessionManager,
-			location,
 			state: readSidechatState(ctx, sessionManager),
 			sessionKey,
 		};
-
-		const hasStateEntry = sessionManager.getEntries().some((entry) => {
-			return entry.type === "custom" && entry.customType === BTW_SIDECHAT_STATE_TYPE;
-		});
-		if (!hasStateEntry) {
-			persistSidechatState(ctx, activeSidechat, activeSidechat.state);
-		}
 
 		return activeSidechat;
 	}
@@ -1456,6 +1458,13 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("btw", {
 		description: "Open an isolated BTW sidechat popover. `/btw <text>` asks immediately, `/btw` opens the sidechat.",
 		handler: async (args, ctx) => {
+			try {
+				ensureSidechatRuntime(ctx, { createIfMissing: false });
+			} catch (error) {
+				if (!ctx.hasUI) throw error;
+				notify(ctx, String(error), "error");
+				return;
+			}
 			const question = args.trim();
 
 			if (!question) {
@@ -1496,7 +1505,8 @@ export default function (pi: ExtensionAPI) {
 		try {
 			await restoreThread(ctx);
 		} catch (error) {
-			console.error("[btw] restoreThread failed on session_start:", error);
+			if (ctx.hasUI) notify(ctx, String(error), "error");
+			else console.error("[btw] restoreThread failed on session_start:", error);
 		}
 	});
 

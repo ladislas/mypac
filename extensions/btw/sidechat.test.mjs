@@ -281,7 +281,7 @@ test("BTW sidechat sessions use built-in API-key auth and Headroom-style routing
 	assert.equal(session.messages.at(-1).content[0].text, "sidechat response");
 });
 
-test("restored BTW import and thread reach the provider context", async (t) => {
+test("cross-cwd resume restores BTW import and thread from the persisted main file", async (t) => {
 	const workspace = makeWorkspace(t);
 	const main = createMainSession(workspace);
 	const location = getBtwSidechatLocation(workspace.sessionDir, main.sessionId);
@@ -332,7 +332,7 @@ test("restored BTW import and thread reach the provider context", async (t) => {
 		hasUI: false,
 		model,
 		modelRegistry: new ModelRegistry(runtime),
-		sessionManager: SessionManager.open(main.file, workspace.sessionDir, workspace.projectDir),
+		sessionManager: SessionManager.open(main.file, workspace.agentDir, workspace.root),
 		getSystemPrompt: () => "",
 	};
 	await onStart({}, ctx);
@@ -543,6 +543,68 @@ test("legacy inline BTW entries are ignored on first restore", (t) => {
 	assert.ok(!entries.some((entry) => entry.customType === "btw-thread-entry"));
 	assert.ok(!entries.some((entry) => entry.customType === BTW_IMPORT_TYPE));
 	assertNoBtwMainSessionEntries(mainSession.file, before);
+});
+
+async function openBtw(sessionManager, cwd, notices) {
+	const events = {};
+	let command;
+	btwExtension({
+		registerCommand: (_, definition) => { command = definition.handler; },
+		on: (event, handler) => { events[event] = handler; },
+	});
+	const ctx = {
+		cwd, sessionManager, hasUI: Boolean(notices),
+		ui: { notify: (message) => notices.push(message) },
+	};
+	await events.session_start({}, ctx);
+	await command("", ctx);
+	await events.session_shutdown();
+}
+
+test("BTW refuses both split and alternate-only histories before writing", async (t) => {
+	const workspace = makeWorkspace(t);
+	const main = createMainSession(workspace);
+	const original = getBtwSidechatLocation(workspace.sessionDir, main.sessionId);
+	const alternate = getBtwSidechatLocation(workspace.agentDir, main.sessionId);
+	for (const location of [alternate, original]) {
+		mkdirSync(location.dir, { recursive: true });
+		const history = SessionManager.open(location.file, location.dir, workspace.projectDir);
+		history.appendCustomEntry("btw-thread-entry", { question: location.dir, answer: "keep" });
+		rewriteSession(history);
+		const before = readFileSync(alternate.file);
+		const notices = [];
+		await openBtw(SessionManager.open(main.file, workspace.agentDir, workspace.root), workspace.root, notices);
+		assert.ok(notices.some(message => message.includes(original.file) && message.includes(alternate.file)));
+		assert.deepEqual(readFileSync(alternate.file), before);
+		if (location === alternate) assert.equal(existsSync(original.file), false);
+		else assert.equal(readJsonl(original.file).length, 2);
+	}
+});
+
+test("BTW restart and fork keep independent histories with an explicit destination", async (t) => {
+	const workspace = makeWorkspace(t);
+	const main = createMainSession(workspace, [{ customType: "fixture", data: {} }]);
+	const original = getBtwSidechatLocation(workspace.sessionDir, main.sessionId).file;
+	const resume = () => SessionManager.open(main.file, workspace.agentDir, workspace.root);
+	await openBtw(resume(), workspace.root);
+	const first = readFileSync(original, "utf8");
+	await openBtw(resume(), workspace.root);
+	const second = readFileSync(original, "utf8");
+	assert.ok(second.startsWith(first) && second.length > first.length);
+	assert.equal(existsSync(getBtwSidechatLocation(workspace.agentDir, main.sessionId).file), false);
+
+	const fork = SessionManager.forkFrom(main.file, workspace.root, workspace.agentDir);
+	await openBtw(fork, workspace.root);
+	const forkHistory = getBtwSidechatLocation(workspace.agentDir, fork.getSessionId()).file;
+	assert.equal(readJsonl(forkHistory)[0].parentSession, fork.getSessionFile());
+	assert.equal(readFileSync(original, "utf8"), second);
+});
+
+test("in-memory BTW never creates a sidechat file", async (t) => {
+	const workspace = makeWorkspace(t);
+	const session = SessionManager.inMemory(workspace.projectDir);
+	await openBtw(session, workspace.projectDir);
+	assert.equal(existsSync(getBtwSidechatLocation(session.getSessionDir(), session.getSessionId()).file), false);
 });
 
 test("sidechats are reused per main session id and isolated between sessions", (t) => {

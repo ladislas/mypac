@@ -26,6 +26,18 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree` | Issue worktrees, safe Worktrunk setup, and parallel Pi windows in iTerm |
 
+### BTW history
+
+A persisted session keeps its BTW history beside the main session file, under
+`.btw-sidechats/<session-id>/default.jsonl`. Resuming from another worktree
+does not move the thread. New sessions and forks have separate IDs, and
+in-memory sessions do not create sidechat files.
+
+If BTW finds a different history for the same ID in Pi's current session
+directory, it pauses even if the original is missing. Back up both locations
+and inspect the reported files before deciding which to keep. Resolve the
+conflict manually and restart Pi. BTW never picks, moves or combines them.
+
 ### BTW model selection
 
 `/btw` sidechat prompts use the main session's active model. Before each subsequent prompt, BTW synchronizes its model selection with the main session, so a model change applies to the next sidechat prompt.
