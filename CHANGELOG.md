@@ -27,8 +27,6 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
-- Keep BTW history beside the persisted session across worktree changes. Pause on conflicting histories instead of silently starting or overwriting a thread. ([#569](https://github.com/ladislas/mypac/issues/569))
-
 - Count persisted Pi cache-warming usage once in the footer and session breakdown, attributing it to the model that incurred it without treating it as conversation context. ([#566](https://github.com/ladislas/mypac/issues/566))
 - Keep bash results readable through Headroom by using SSE for routed Codex requests and excluding `bash` from lossy compression on managed proxies. ([#560](https://github.com/ladislas/mypac/issues/560))
 - Fix `/pac-worktree` iTerm launches when Pi is only on the interactive shell's PATH.
@@ -39,6 +37,10 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Write complete handoff documents before reading them back, and report read-back failures without claiming successful verification. ([#536](https://github.com/ladislas/mypac/issues/536))
 - Keep PR and branch reviews read-only and limited to committed changes; preserve partial staging and unrelated user edits when fixing uncommitted findings. ([#535](https://github.com/ladislas/mypac/issues/535))
 - Preserve full theme provenance notes in the upstream registry by quoting values containing issue references.
+
+### Removed
+
+- Remove the BTW extension and its `/btw` command. Existing sessions and sidechat histories remain untouched. ([#569](https://github.com/ladislas/mypac/issues/569))
 
 ## [2.0.0] - 2026-10-15
 

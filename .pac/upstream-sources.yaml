@@ -38,37 +38,6 @@ local_artifacts:
     known_divergence:
       - Local extension layout may differ from upstream single-file extension layout.
 
-  - id: pi-extension-btw
-    title: BTW extension
-    kind: extension
-    local:
-      paths:
-        - extensions/btw/
-    upstream_refs:
-      - id: agent-stuff-btw-extension
-        role: source_adaptation
-        status: active
-        sync_policy: targeted
-        repo: https://github.com/mitsuhiko/agent-stuff
-        ref: main
-        paths:
-          - extensions/btw.ts
-        attribution:
-          upstream: mitsuhiko/agent-stuff/extensions/btw.ts
-          license: Review upstream repository before copying new code.
-          notes: Local extension may be split into helper modules and tests to satisfy mypac extension layout rules.
-        last_reviewed:
-          upstream_commit: ab79f98104bcd3c6a7c5491e609f6d6700a7414d
-          checkpoint_issue: https://github.com/ladislas/mypac/issues/227
-          reviewed_at: 2026-05-20T06:57:03Z
-          notes: "Baseline accepted from upstream checkpoint #227."
-    attribution:
-      upstream: mitsuhiko/agent-stuff
-      license: Review upstream repository before copying new code.
-      notes: Registry carries the source credit; README gives broad credit.
-    known_divergence:
-      - Local extension layout may differ from upstream single-file extension layout.
-
   - id: pi-extension-multi-edit
     title: Multi-edit extension
     kind: extension

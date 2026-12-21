@@ -8,7 +8,6 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | --- | --- | --- |
 | [`answer`](../extensions/answer/) | `/answer`, `ctrl+.` | Interactive Q&A for answering questions from the latest assistant message |
 | [`ask`](../extensions/ask/) | `/ask` | Discussion-only mode that prevents accidental changes |
-| [`btw`](../extensions/btw/) | `/btw` | Isolated sidechat for questions and exploration |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
 | [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
 | [`ghi`](../extensions/ghi/) | `/ghi` | GitHub issue creation through `gh` |
@@ -25,24 +24,6 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`uv`](../extensions/uv/) | `bash` wrapper | Redirect Python workflows toward `uv` |
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree` | Issue worktrees, safe Worktrunk setup, and parallel Pi windows in iTerm |
-
-### BTW history
-
-A persisted session keeps its BTW history beside the main session file, under
-`.btw-sidechats/<session-id>/default.jsonl`. Resuming from another worktree
-does not move the thread. New sessions and forks have separate IDs, and
-in-memory sessions do not create sidechat files.
-
-If BTW finds a different history for the same ID in Pi's current session
-directory, it pauses even if the original is missing. Back up both locations
-and inspect the reported files before deciding which to keep. Resolve the
-conflict manually and restart Pi. BTW never picks, moves or combines them.
-
-### BTW model selection
-
-`/btw` sidechat prompts use the main session's active model. Before each subsequent prompt, BTW synchronizes its model selection with the main session, so a model change applies to the next sidechat prompt.
-
-This synchronization applies to model selection, not continuous synchronization of thinking levels. The sidechat starts with the main session's thinking level and preserves its own thinking level when synchronizing models. Helper summarization requests thinking off on the main session's active model. Pi 1.10.0 enforces the model's minimum: GPT-6.3 Astra uses low effort even when off is requested (shown as minimal on Codex).
 
 ## Skills
 
