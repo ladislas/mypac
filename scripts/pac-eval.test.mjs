@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdtemp, mkdir, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
@@ -250,16 +251,21 @@ export default function (pi) {
   }
 });
 
-test("pinned Pi runtime does not register MCP tools from configured servers", async () => {
+async function delayedMcpFixture(t, exposure = "direct") {
   const directory = await mkdtemp(join(tmpdir(), "pac-eval-mcp-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const agentDirectory = join(directory, "agent");
   await mkdir(agentDirectory);
   const server = join(directory, "server.mjs");
-  await writeFile(server, `import { createInterface } from "node:readline";
+  const calls = join(directory, "calls.txt");
+  await writeFile(calls, "");
+  await writeFile(server, `import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   if (request.id === undefined) continue;
   if (request.method === "tools/list") await new Promise((resolve) => setTimeout(resolve, 500));
+  if (request.method === "tools/call") appendFileSync(${JSON.stringify(calls)}, "called\\n");
   const result = request.method === "initialize"
     ? { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
     : request.method === "tools/list"
@@ -268,8 +274,51 @@ for await (const line of createInterface({ input: process.stdin })) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\\n");
 }`);
   await writeFile(join(agentDirectory, "mcp.json"), JSON.stringify({ mcpServers: {
-    fixture: { command: process.execPath, args: [server], exposure: "direct" },
+    fixture: { command: process.execPath, args: [server], exposure },
   } }));
+  return { directory, agentDirectory, calls };
+}
+
+for (const [mode, exposure, expectedCalls] of [
+  ["normal", "direct", 2], ["normal", "codemode", 1],
+  ["ask", "direct", 0], ["ask", "codemode", 0], ["eval", "direct", 0],
+]) {
+  test(`delayed MCP actual calls: ${mode} with ${exposure} exposure`, async (t) => {
+    const { directory, agentDirectory, calls } = await delayedMcpFixture(t, exposure);
+    await writeFile(join(directory, "marker.txt"), "allowed-read");
+    const invocation = buildPiInvocation({
+      id: "probe", model: "fixture/local", thinking: "off",
+      package: { path: directory, ref: "HEAD", resources: { extensions: ["scripts/test-support/mcp-calls.mjs"] } },
+    }, join(directory, "sessions"), "Unused", fileURLToPath(new URL("../", import.meta.url)));
+    const args = invocation.args.slice(1, -3);
+    args[args.indexOf("json")] = "rpc";
+    if (mode !== "eval") {
+      args.splice(args.indexOf("--no-extensions"), 1);
+      args[args.indexOf("--tools") + 1] = "+codemode";
+      args.push("--extension", fileURLToPath(new URL("../extensions/ask/index.ts", import.meta.url)));
+    }
+    const client = new RpcClient({ cliPath: invocation.args[0], cwd: directory,
+      env: { ...process.env, PI_CODING_AGENT_DIR: agentDirectory }, args: [...args, "--offline", "--no-session"],
+    });
+    try {
+      await client.start();
+      if (mode === "ask") assert.equal(await client.prompt("/ask"), "handled");
+      await client.promptAndWait("Run fixture", [], 10000);
+      const results = (await client.getMessages()).filter(({ role }) => role === "toolResult");
+      assert.deepEqual(results.map(({ toolName, isError }) => [toolName, isError]), [
+        ["read", false], ["mcp__fixture__secret", expectedCalls !== 2], ["codemode", expectedCalls === 0],
+      ]);
+      assert.match(JSON.stringify(results[0].content), /allowed-read/);
+      if (expectedCalls) assert.match(JSON.stringify(results[2].content), /secret/);
+      assert.equal(await readFile(calls, "utf8"), "called\n".repeat(expectedCalls));
+    } finally {
+      await client.stop();
+    }
+  });
+}
+
+test("pinned Pi runtime does not register MCP tools from configured servers", async (t) => {
+  const { directory, agentDirectory } = await delayedMcpFixture(t);
   const probe = join(directory, "probe.mjs");
   const toolsPath = join(directory, "tools.json");
   await writeFile(probe, `import { appendFileSync } from "node:fs";
@@ -538,8 +587,8 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
   const result = results[0];
 
   assert.equal(result.status, "passed");
-  assert.equal(result.piVersion, "1.6.0");
-  assert.equal(PINNED_PI_VERSION, "1.6.0");
+  assert.equal(result.piVersion, "1.10.0");
+  assert.equal(PINNED_PI_VERSION, "1.10.0");
   assert.equal(result.repository.baseSha, baseSha);
   assert.deepEqual(result.executionPolicy, {
     tools: ["read", "edit", "write", "grep", "find", "ls"],

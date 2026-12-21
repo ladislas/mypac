@@ -8,7 +8,6 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | --- | --- | --- |
 | [`answer`](../extensions/answer/) | `/answer`, `ctrl+.` | Interactive Q&A for answering questions from the latest assistant message |
 | [`ask`](../extensions/ask/) | `/ask` | Discussion-only mode that prevents accidental changes |
-| [`btw`](../extensions/btw/) | `/btw` | Isolated sidechat for questions and exploration |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
 | [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
 | [`ghi`](../extensions/ghi/) | `/ghi` | GitHub issue creation through `gh` |
@@ -25,12 +24,6 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`uv`](../extensions/uv/) | `bash` wrapper | Redirect Python workflows toward `uv` |
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree` | Issue worktrees, safe Worktrunk setup, and parallel Pi windows in iTerm |
-
-### BTW model selection
-
-`/btw` sidechat prompts use the main session's active model. Before each subsequent prompt, BTW synchronizes its model selection with the main session, so a model change applies to the next sidechat prompt.
-
-This synchronization applies to model selection, not continuous synchronization of thinking levels. The sidechat starts with the main session's thinking level and preserves its own thinking level when synchronizing models. Helper summarization uses the main session's active model with thinking off.
 
 ## Skills
 

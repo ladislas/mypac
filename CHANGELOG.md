@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Upgrade the five exact Pi development and peer pins from 1.6.0 to 1.10.0, retaining TypeBox 1.3.27. Verify delayed MCP calls through direct tools and codemode in normal, Ask and evaluation sessions. ([#569](https://github.com/ladislas/mypac/issues/569))
+
 - Upgrade the five exact Pi development and peer pins from 1.5.0 to 1.6.0; retain TypeBox 1.3.27 and align BTW and `/context` with readonly TUI render output. ([#565](https://github.com/ladislas/mypac/issues/565))
 
 - Upgrade the managed Headroom pin to 0.44.0, retaining mise ownership, all extras, and explicit Python 3.13; the upstream `all` extra now excludes PyTorch, which mypac's proxy use does not require.
@@ -35,6 +37,10 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Write complete handoff documents before reading them back, and report read-back failures without claiming successful verification. ([#536](https://github.com/ladislas/mypac/issues/536))
 - Keep PR and branch reviews read-only and limited to committed changes; preserve partial staging and unrelated user edits when fixing uncommitted findings. ([#535](https://github.com/ladislas/mypac/issues/535))
 - Preserve full theme provenance notes in the upstream registry by quoting values containing issue references.
+
+### Removed
+
+- Remove the BTW extension and its `/btw` command. Existing sessions and sidechat histories remain untouched. ([#569](https://github.com/ladislas/mypac/issues/569))
 
 ## [2.0.0] - 2026-10-15
 
