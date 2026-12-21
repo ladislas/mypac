@@ -12,7 +12,7 @@ The [`headroom`](../extensions/headroom/) extension can route supported Pi provi
 
 `./scripts/install.sh` and `mise run --skip-tools sync` install the exact Headroom specification declared in [`.mise/global-environment`](../.mise/global-environment) through mise's pipx backend. The backend uses the globally declared `uv` installation, so no separate Headroom installation step is required. The specification retains `[all]` and explicitly selects Python 3.13 through `uvx_args=--python=3.13`; uv downloads a compatible interpreter when needed rather than using an unsupported ambient Python such as 3.15.
 
-The managed version is [Headroom 0.44.0](https://github.com/headroomlabs-ai/headroom/releases/tag/v0.44.0). This release changes the `all` extra to exclude PyTorch; mypac uses Headroom as a proxy and does not rely on PyTorch features. Python 3.13 remains explicitly selected for the package installation. This installation change does not establish that the upstream Codex CCR transport issue is fixed; existing recovery guidance still applies.
+The managed version is [Headroom 0.46.0](https://github.com/headroomlabs-ai/headroom/releases/tag/v0.46.0). The `all` extra excludes PyTorch, which mypac does not need for proxy use.
 
 ### Use from Pi
 
@@ -38,7 +38,7 @@ Merge the following key into `~/.pi/agent/settings.json` without replacing other
 
 When `enabled` is absent or `false`, Headroom does not start automatically. Manual `/headroom` commands remain available.
 
-As a temporary workaround for Headroom 0.44.0, both auto-start and `/headroom wrap` use HTTP/SSE for routed `openai-codex` requests. `/headroom stop` restores normal transport selection without editing Pi settings. Proxies started by mypac add `bash` to any existing `HEADROOM_EXCLUDE_TOOLS` in the child environment: bash output stays readable but may use more tokens. This exclusion applies to all traffic through that proxy. Reused proxies are not reconfigured; if Pi cannot confirm the exclusion, it warns. For an external proxy, configure the exclusion yourself or wrap on a fresh port.
+Headroom 0.46.0 still does not reliably track Codex tool identity over WebSockets for CCR, so both auto-start and `/headroom wrap` continue to use HTTP/SSE for routed `openai-codex` requests. `/headroom stop` restores normal transport selection without editing Pi settings. Proxies started by mypac add `bash` to any existing `HEADROOM_EXCLUDE_TOOLS` in the child environment: bash output stays readable but may use more tokens. This exclusion applies to all traffic through that proxy. Reused proxies are not reconfigured; if Pi cannot confirm the exclusion, it warns. For an external proxy, configure the exclusion yourself or wrap on a fresh port.
 
 See the [upstream Headroom documentation](https://headroom-docs.vercel.app/docs) for provider support and detailed usage.
 
