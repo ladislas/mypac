@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { setImmediate } from "node:timers/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -23,7 +24,7 @@ function createEventBus() {
 	};
 }
 
-function createHarness(mode = "tui", sessionManager) {
+function createHarness(mode = "tui", sessionManager, provider = "openai") {
 	const events = new Map();
 	let footerFactory;
 	let footerCalls = 0;
@@ -37,7 +38,7 @@ function createHarness(mode = "tui", sessionManager) {
 	const ctx = {
 		mode,
 		hasUI: mode === "tui" || mode === "rpc",
-		model: { provider: "openai-codex", id: "gpt-5.5", reasoning: true },
+		model: { provider, id: "test-model", reasoning: true },
 		modelRegistry: { isUsingOAuth: () => false },
 		getContextUsage: () => undefined,
 		sessionManager: sessionManager ?? {
@@ -64,7 +65,18 @@ function createHarness(mode = "tui", sessionManager) {
 	events.get("session_start")({ type: "session_start" }, ctx);
 	const footer = footerFactory?.(tui, theme, footerData);
 
-	return { eventBus, footer, footerCalls, get renderRequests() { return renderRequests; } };
+	return {
+		eventBus, footer, footerCalls,
+		get renderRequests() { return renderRequests; },
+		selectModel(provider) {
+			const previousModel = ctx.model;
+			ctx.model = { ...previousModel, provider };
+			events.get("model_select")({ type: "model_select", model: ctx.model, previousModel, source: "set" }, ctx);
+		},
+		shutdown() {
+			events.get("session_shutdown")?.({ type: "session_shutdown", reason: "new" }, ctx);
+		},
+	};
 }
 
 test("footer updates Headroom indicator from shared event bus", () => {
@@ -72,9 +84,10 @@ test("footer updates Headroom indicator from shared event bus", () => {
 
 	assert.match(harness.footer.render(80).join("\n"), /Headroom - \(0\/0%\)/);
 
+	const renders = harness.renderRequests;
 	harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status: "working", tokensSaved: 1234, compressionPercent: 17.6 });
 
-	assert.equal(harness.renderRequests, 1);
+	assert.equal(harness.renderRequests, renders + 1);
 	assert.match(harness.footer.render(80).join("\n"), /Headroom ✓ \(1\.2k\/18%\)/);
 	harness.footer.dispose();
 });
@@ -107,9 +120,109 @@ test("footer counts persisted cache warms once across branches", async (t) => {
 	assert.match(render(), /↑16 ↓8 R37 W22 \$0\.035/);
 });
 
-test("footer does not install a component factory in RPC mode", () => {
-	const harness = createHarness("rpc");
+async function mockQuotaRequests(t) {
+	const dir = await mkdtemp(join(tmpdir(), "mypac-footer-auth-"));
+	const previousDir = process.env.PI_CODING_AGENT_DIR;
+	t.after(async () => {
+		if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousDir;
+		await rm(dir, { recursive: true, force: true });
+	});
+	await writeFile(join(dir, "auth.json"), JSON.stringify({
+		"openai-codex": { access: "fake-codex-token" },
+		anthropic: { access: "fake-claude-token" },
+	}));
+	process.env.PI_CODING_AGENT_DIR = dir;
+	t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+	const requests = [];
+	t.mock.method(globalThis, "fetch", (url, { headers }) => new Promise((resolve) => {
+		requests.push({
+			url,
+			authorization: headers.Authorization,
+			async respond(percent) {
+				resolve({ ok: true, json: async () => ({
+					five_hour: { utilization: percent },
+					rate_limit: { primary_window: { used_percent: percent } },
+				}) });
+				await setImmediate();
+			},
+		});
+	}));
+	return requests;
+}
 
-	assert.equal(harness.footerCalls, 0);
-	assert.equal(harness.footer, undefined);
+test("footer clears old quotas on provider changes and ignores delayed A → B → A responses", async (t) => {
+	const requests = await mockQuotaRequests(t);
+	const harness = createHarness("tui", undefined, "openai-codex");
+	t.after(() => harness.footer.dispose());
+	const render = () => harness.footer.render(100).join("\n");
+
+	await requests[0].respond(12);
+	assert.match(render(), /Codex usage.*88%/);
+	t.mock.timers.tick(5 * 60_000);
+	assert.match(render(), /Codex usage.*88%/);
+	harness.selectModel("anthropic");
+	assert.doesNotMatch(render(), /Codex|Claude/);
+	harness.selectModel("openai-codex");
+	assert.deepEqual(requests.map(({ url }) => new URL(url).hostname), [
+		"chatgpt.com", "chatgpt.com", "api.anthropic.com", "chatgpt.com",
+	]);
+	assert.ok(requests.every(({ url, authorization }) => authorization === (
+		url.includes("chatgpt.com") ? "Bearer fake-codex-token" : "Bearer fake-claude-token"
+	)));
+	await requests[3].respond(34);
+	const renders = harness.renderRequests;
+	await requests[2].respond(56);
+	await requests[1].respond(78);
+	assert.match(render(), /Codex usage.*66%/);
+	assert.equal(harness.renderRequests, renders);
+
+	harness.selectModel("openai");
+	assert.doesNotMatch(render(), /Codex|Claude/);
+	t.mock.timers.tick(5 * 60_000);
+	assert.equal(requests.length, 4);
+});
+
+test("footer ignores out-of-order refreshes for the same provider", async (t) => {
+	const requests = await mockQuotaRequests(t);
+	const harness = createHarness("tui", undefined, "openai-codex");
+	t.after(() => harness.footer.dispose());
+
+	t.mock.timers.tick(5 * 60_000 - 1);
+	assert.equal(requests.length, 1);
+	t.mock.timers.tick(1);
+	assert.equal(requests.length, 2);
+	await requests[1].respond(34);
+	await requests[0].respond(12);
+	assert.match(harness.footer.render(100).join("\n"), /Codex usage.*66%/);
+});
+
+for (const end of ["dispose", "shutdown"]) {
+	test(`footer stops refreshing on ${end} and ignores in-flight results`, async (t) => {
+		const requests = await mockQuotaRequests(t);
+		const harness = createHarness("tui", undefined, "openai-codex");
+		t.after(() => harness.footer.dispose());
+
+		if (end === "dispose") harness.footer.dispose();
+		else harness.shutdown();
+		const renders = harness.renderRequests;
+		await requests[0].respond(12);
+		assert.doesNotMatch(harness.footer.render(100).join("\n"), /Codex/);
+		assert.equal(harness.renderRequests, renders);
+		harness.selectModel("anthropic");
+		t.mock.timers.tick(5 * 60_000);
+		assert.equal(requests.length, 1);
+	});
+}
+
+test("footer never starts quota requests in RPC or print mode", async (t) => {
+	const requests = await mockQuotaRequests(t);
+	for (const mode of ["rpc", "print"]) {
+		const harness = createHarness(mode, undefined, "openai-codex");
+		assert.equal(harness.footerCalls, 0);
+		assert.equal(harness.footer, undefined);
+		harness.selectModel("anthropic");
+	}
+	t.mock.timers.tick(5 * 60_000);
+	assert.equal(requests.length, 0);
 });

@@ -40,12 +40,8 @@ function loadJson(path: string): any {
 	return {};
 }
 
-export function getAgentAuthPath(agentDir: string = getAgentDir()): string {
-	return join(agentDir, "auth.json");
-}
-
 function loadAgentAuth(): any {
-	return loadJson(getAgentAuthPath());
+	return loadJson(join(getAgentDir(), "auth.json"));
 }
 
 function getClaudeToken(): string | undefined {
