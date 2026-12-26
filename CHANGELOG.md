@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Upgrade the five exact Pi development and peer pins to 1.12.0, resolving the semver and minimatch advisories while retaining TypeBox 1.3.27. ([#572](https://github.com/ladislas/mypac/issues/572))
+
 - Upgrade the five exact Pi development and peer pins from 1.6.0 to 1.10.0, retaining TypeBox 1.3.27. Verify delayed MCP calls through direct tools and codemode in normal, Ask and evaluation sessions. ([#569](https://github.com/ladislas/mypac/issues/569))
 
 - Upgrade the five exact Pi development and peer pins from 1.5.0 to 1.6.0; retain TypeBox 1.3.27 and align BTW and `/context` with readonly TUI render output. ([#565](https://github.com/ladislas/mypac/issues/565))
@@ -27,6 +29,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Keep literal leading `@` in `/context` skill-read tracking so reading a different file no longer marks the similarly named skill as loaded. ([#572](https://github.com/ladislas/mypac/issues/572))
 - Count persisted Pi cache-warming usage once in the footer and session breakdown, attributing it to the model that incurred it without treating it as conversation context. ([#566](https://github.com/ladislas/mypac/issues/566))
 - Keep bash results readable through Headroom by using SSE for routed Codex requests and excluding `bash` from lossy compression on managed proxies. ([#560](https://github.com/ladislas/mypac/issues/560))
 - Fix `/pac-worktree` iTerm launches when Pi is only on the interactive shell's PATH.

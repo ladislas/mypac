@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { createReadTool, SessionManager } from "@earendil-works/pi-coding-agent";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import ts from "typescript";
 import { SKILL_LOADED_ENTRY } from "./data.ts";
 
@@ -19,17 +22,17 @@ const loader = registerHooks({
 const { default: contextExtension } = await import("./index.ts");
 loader.deregister();
 
-function setup() {
+function setup(cwd = process.cwd(), skillsDir = "/skills") {
 	const handlers = new Map();
 	const commands = new Map();
-	let session = SessionManager.inMemory(process.cwd());
+	let session = SessionManager.inMemory(cwd);
 	let prompt = "initial prompt";
 	let output;
 	let branchReads = 0;
 	let entryReads = 0;
 	let indexReads = 0;
 	const ctx = {
-		cwd: process.cwd(),
+		cwd,
 		mode: "json",
 		get sessionManager() {
 			return {
@@ -39,7 +42,7 @@ function setup() {
 			};
 		},
 		getSystemPrompt: () => prompt,
-		getSystemPromptOptions: () => ({ cwd: process.cwd(), contextFiles: [] }),
+		getSystemPromptOptions: () => ({ cwd, contextFiles: [] }),
 		getContextUsage: () => null,
 	};
 	contextExtension({
@@ -48,7 +51,7 @@ function setup() {
 		getCommands: () => {
 			indexReads++;
 			return ["alpha", "beta"].map((name) => ({
-				name, source: "skill", sourceInfo: { path: `/skills/${name}/SKILL.md` },
+				name, source: "skill", sourceInfo: { path: join(skillsDir, name, "SKILL.md") },
 			}));
 		},
 		getActiveTools: () => [],
@@ -63,7 +66,7 @@ function setup() {
 		set session(value) { session = value; },
 		set prompt(value) { prompt = value; },
 		get reads() { return { branchReads, entryReads, indexReads }; },
-		read: (name) => emit("tool_result", { toolName: "read", input: { path: `/skills/${name}/SKILL.md` }, isError: false }),
+		read: (name) => emit("tool_result", { toolName: "read", input: { path: join(skillsDir, name, "SKILL.md") }, isError: false }),
 		async show() { await commands.get("context").handler("", ctx); return output; },
 		async navigate(target) {
 			const oldLeafId = session.getLeafId();
@@ -76,6 +79,30 @@ function setup() {
 function markers(session) {
 	return session.getBranch().filter((entry) => entry.type === "custom" && entry.customType === SKILL_LOADED_ENTRY);
 }
+
+test("reading a literal @ path does not mark the similarly named skill loaded", async (t) => {
+	const cwd = await mkdtemp(join(tmpdir(), "mypac-context-"));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	for (const [dir, content] of [["@alpha", "Unrelated file"], ["alpha", "Registered skill"]]) {
+		await mkdir(join(cwd, dir));
+		await writeFile(join(cwd, dir, "SKILL.md"), content);
+	}
+
+	const h = setup(cwd, cwd);
+	await h.emit("session_start", { reason: "startup" });
+	const read = createReadTool(cwd);
+	for (const [path, content, status] of [
+		["@alpha/SKILL.md", "Unrelated file", /alpha \(not loaded\)/],
+		["alpha/SKILL.md", "Registered skill", /alpha \(~/],
+	]) {
+		const input = { path };
+		const result = await read.execute("fixture-read", input);
+		assert.equal(result.content[0].text, content);
+		await h.emit("tool_result", { ...result, toolName: "read", input });
+		assert.match(await h.show(), status);
+	}
+	assert.deepEqual(markers(h.session).map((entry) => entry.data.path), [join(cwd, "alpha", "SKILL.md")]);
+});
 
 test("load → rewind → reload records the skill again through lifecycle handlers", async () => {
 	const h = setup();

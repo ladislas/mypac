@@ -97,7 +97,6 @@ export function estimateTokens(text: string): number {
 
 export function normalizeReadPath(inputPath: string, cwd: string): string {
 	let p = inputPath;
-	if (p.startsWith("@")) p = p.slice(1);
 	if (p === "~") p = os.homedir();
 	else if (p.startsWith("~/")) p = path.join(os.homedir(), p.slice(2));
 	if (!path.isAbsolute(p)) p = path.resolve(cwd, p);
