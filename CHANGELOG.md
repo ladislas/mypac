@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Use GPT-6 Luna for Answer extraction and one Luna `off` profile each for MVP smoke and CCR recovery. Keep mixed suites on Luna `medium`, reserve Sol for demonstrated reasoning gaps, and audit active models on Pi upgrades. ([#577](https://github.com/ladislas/mypac/issues/577))
+
 - Upgrade the five exact Pi development and peer pins to 1.12.0, resolving the semver and minimatch advisories while retaining TypeBox 1.3.27. ([#572](https://github.com/ladislas/mypac/issues/572))
 
 - Upgrade the five exact Pi development and peer pins from 1.6.0 to 1.10.0, retaining TypeBox 1.3.27. Verify delayed MCP calls through direct tools and codemode in normal, Ask and evaluation sessions. ([#569](https://github.com/ladislas/mypac/issues/569))

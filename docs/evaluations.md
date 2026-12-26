@@ -11,13 +11,25 @@ Manifests are JSON validated against [`schemas/pac-eval-manifest.schema.json`](.
 - `profiles[]` defines an exact `provider/model`, thinking level, and optional workflow, execution policy, or package variant.
 - The matrix is the Cartesian product of scenarios and profiles.
 
-Use the pinned Pi installation to check which configured models are genuinely available before choosing profiles:
+## Model selection
+
+Use exact `provider/model` IDs in active evaluation profiles. With the current Pi pin:
+
+| Work | Model | Thinking |
+| --- | --- | --- |
+| Routine extraction, smoke tests, and basic evaluations | `openai-codex/gpt-6-luna` | `off` (lowest supported) |
+| Mixed workflow evaluations | `openai-codex/gpt-6-luna` | `medium` |
+| Targeted evaluation of a demonstrated reasoning gap | `openai-codex/gpt-6.2-sol` | `medium` |
+
+Default to one profile per suite. Add a comparison only when it answers a specific question; don't rerun a whole matrix to test one scenario. Regular automated tests use mocks or local providers, not live completions. Preserve historical evidence, intentional model-specific fixtures, and explicit model and thinking overrides.
+
+On every Pi upgrade, audit active production and evaluation model references against the new pinned runtime and configured catalog. List models offline and check the supported thinking levels for each active ID with Pi's `getSupportedThinkingLevels(model)`; listing alone does not prove remote access. Dry-run any changed matrices before considering a live run.
 
 ```sh
-node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js --list-models
+node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js --offline --list-models
 ```
 
-### Profile variants
+## Profile variants
 
 A profile can vary one or more of these inputs:
 

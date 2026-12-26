@@ -8,14 +8,9 @@
   },
   "profiles": [
     {
-      "id": "gpt-6-luna-low",
+      "id": "luna-off",
       "model": "openai-codex/gpt-6-luna",
-      "thinking": "low"
-    },
-    {
-      "id": "gpt-6-luna-medium",
-      "model": "openai-codex/gpt-6-luna",
-      "thinking": "medium"
+      "thinking": "off"
     }
   ],
   "scenarios": [

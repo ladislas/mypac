@@ -4,9 +4,9 @@
   "id": "headroom-ccr-recovery",
   "repository": { "path": "../..", "ref": "HEAD" },
   "profiles": [{
-    "id": "codex-medium",
+    "id": "luna-off",
     "model": "openai-codex/gpt-6-luna",
-    "thinking": "medium",
+    "thinking": "off",
     "execution": { "tools": ["read", "write"] },
     "package": {
       "path": "../..", "ref": "HEAD",

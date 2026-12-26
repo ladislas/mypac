@@ -96,7 +96,7 @@ test("/answer blocks only for questions and clears status on submit and cancella
 // --- selectExtractionModel ---
 
 const currentModel = { provider: "openai", id: "gpt-5.4" };
-const miniModel = { provider: "openai-codex", id: "gpt-5.6-luna" };
+const lunaModel = { provider: "openai-codex", id: "gpt-6-luna" };
 const haikuModel = { provider: "anthropic", id: "claude-haiku-4-5" };
 
 function modelRegistryWith(models) {
@@ -116,16 +116,16 @@ function modelRegistryWith(models) {
 test("selectExtractionModel prefers the highest-priority available model", async () => {
 	const selected = await selectExtractionModel(
 		currentModel,
-		modelRegistryWith([haikuModel, miniModel]),
+		modelRegistryWith([haikuModel, lunaModel]),
 		[],
 	);
-	assert.equal(selected, miniModel);
+	assert.equal(selected, lunaModel);
 });
 
 test("selectExtractionModel restricts candidates to scoped models", async () => {
 	const selected = await selectExtractionModel(
 		currentModel,
-		modelRegistryWith([miniModel, haikuModel]),
+		modelRegistryWith([lunaModel, haikuModel]),
 		[{ model: haikuModel }],
 	);
 	assert.equal(selected, haikuModel);
@@ -134,7 +134,7 @@ test("selectExtractionModel restricts candidates to scoped models", async () => 
 test("selectExtractionModel falls back to current model when candidates are outside scope", async () => {
 	const selected = await selectExtractionModel(
 		currentModel,
-		modelRegistryWith([miniModel, haikuModel]),
+		modelRegistryWith([lunaModel, haikuModel]),
 		[{ model: currentModel }],
 	);
 	assert.equal(selected, currentModel);
@@ -160,13 +160,13 @@ test("extractQuestions completes through the model registry and forwards cancell
 				};
 			},
 		},
-		miniModel,
+		lunaModel,
 		"Assistant text",
 		signal,
 	);
 
 	assert.deepEqual(result, { questions: [{ question: "Choose?" }] });
-	assert.equal(request.model, miniModel);
+	assert.equal(request.model, lunaModel);
 	assert.equal(request.context.messages[0].content[0].text, "Assistant text");
 	assert.equal(request.options.signal, signal);
 });
@@ -178,7 +178,7 @@ test("extractQuestions returns null when completion is aborted", async () => {
 				return { stopReason: "aborted", content: [] };
 			},
 		},
-		miniModel,
+		lunaModel,
 		"Assistant text",
 		new AbortController().signal,
 	);
@@ -220,7 +220,7 @@ test("extractQuestions uses built-in OAuth auth and active provider overrides", 
 		baseUrl: `${server.baseUrl}/backend-api`,
 		headers: { "x-active-runtime": "yes" },
 	});
-	const model = runtime.getModel("openai-codex", "gpt-5.6-luna");
+	const model = runtime.getModel(lunaModel.provider, lunaModel.id);
 	assert.ok(model);
 
 	const originalWebSocket = globalThis.WebSocket;
@@ -242,6 +242,7 @@ test("extractQuestions uses built-in OAuth auth and active provider overrides", 
 	assert.equal(server.requests[0].headers.authorization, `Bearer ${credential.access}`);
 	assert.equal(server.requests[0].headers["chatgpt-account-id"], "test-account");
 	assert.equal(server.requests[0].headers["x-active-runtime"], "yes");
+	assert.equal(server.requests[0].body.reasoning.effort, "none");
 });
 
 test("extractQuestions honors extension custom-provider registration and removal", async (t) => {

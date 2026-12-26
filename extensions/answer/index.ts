@@ -60,7 +60,6 @@ const answerHandler = async (pi: ExtensionAPI, ctx: ExtensionContext) => {
 		return;
 	}
 
-	// Select the best model for extraction (prefer GPT-5.4 mini, then haiku)
 	const extractionModel = await selectExtractionModel(ctx.model, ctx.modelRegistry, ctx.scopedModels);
 
 	// Run extraction with loader UI
