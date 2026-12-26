@@ -282,8 +282,7 @@ function joinColumns(left: string, right: string, width: number): string | null 
 	return left + " ".repeat(width - leftWidth - rightWidth) + right;
 }
 
-function renderUsageBar(usedPercent: number, theme: any): string {
-	const width = 10;
+function renderUsageBar(usedPercent: number, theme: any, width: number): string {
 	const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent));
 	const filled = Math.round((remainingPercent / 100) * width);
 	const color = getBudgetColor(remainingPercent);
@@ -294,6 +293,11 @@ export function renderProviderUsageLines(usage: FooterProviderUsage, width: numb
 	const safeWidth = Math.max(1, width);
 	const parts = buildUsageParts(usage, theme, thinkingLevel);
 	return [renderUsageLine(parts, safeWidth, theme)];
+}
+
+export function formatProviderUsageStatus(usage: FooterProviderUsage, theme: any, thinkingLevel?: string): string {
+	const { left, windows } = buildUsageParts(usage, theme, thinkingLevel, true);
+	return theme.fg("dim", "[") + left + " " + windows.join(theme.fg("dim", " · ")) + theme.fg("dim", "]");
 }
 
 function renderUsageLine(parts: { left: string; windows: string[]; right?: string }, width: number, theme: any): string {
@@ -314,13 +318,15 @@ function buildFooterUsageParts(usage: FooterProviderUsage | null | undefined, he
 	return parts;
 }
 
-function buildUsageParts(usage: FooterProviderUsage, theme: any, thinkingLevel?: string): { left: string; windows: string[] } {
+function buildUsageParts(usage: FooterProviderUsage, theme: any, thinkingLevel?: string, compact = false): { left: string; windows: string[] } {
 	const windows: string[] = [];
 	for (const window of usage.windows) {
 		const remainingPercent = Math.max(0, Math.min(100, 100 - window.usedPercent));
 		const pct = `${Math.round(remainingPercent)}%`;
 		const reset = window.resetsIn ? ` ${window.resetsIn}` : "";
-		windows.push(`${theme.fg("dim", window.label)} ${renderUsageBar(window.usedPercent, theme)} ${theme.fg("dim", pct + reset)}`);
+		const label = compact && window.label === "Week" ? "7d" : window.label;
+		windows.push(`${theme.fg("dim", label)} ${renderUsageBar(window.usedPercent, theme, compact ? 5 : 10)} ${theme.fg("dim", pct + reset)}`);
 	}
-	return { left: theme.fg(getThinkingColor(thinkingLevel), usage.provider) + theme.fg("dim", " usage"), windows };
+	const provider = theme.fg(getThinkingColor(thinkingLevel), usage.provider);
+	return { left: compact ? provider : provider + theme.fg("dim", " usage"), windows };
 }

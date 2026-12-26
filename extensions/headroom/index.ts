@@ -58,23 +58,27 @@ export function registerHeadroomExtension(
 		publishHeadroomFooterState(pi, state);
 	}
 
+	const useNativeFooter = process.env.MYPAC_NATIVE_FOOTER === "1";
+	const compactStatus = (ctx: HeadroomContext) => useNativeFooter && ctx.mode === "tui";
+
 	function setStatus(ctx: HeadroomContext, status: HeadroomStatus): void {
 		if (!ctx.hasUI) return;
 		const theme = ctx.ui.theme;
+		const compact = compactStatus(ctx);
 		if (status === "enabled") {
-			ctx.ui.setStatus(STATUS_KEY, theme.fg("success", "✓") + theme.fg("dim", " Headroom"));
+			ctx.ui.setStatus(STATUS_KEY, theme.fg("success", "✓") + theme.fg("dim", compact ? " HR" : " Headroom"));
 			return;
 		}
 		if (status === "starting") {
-			ctx.ui.setStatus(STATUS_KEY, theme.fg("dim", "⏳ Headroom starting..."));
+			ctx.ui.setStatus(STATUS_KEY, theme.fg("dim", compact ? "⏳ HR starting" : "⏳ Headroom starting..."));
 			return;
 		}
 		if (status === "routing_pending") {
-			ctx.ui.setStatus(STATUS_KEY, theme.fg("warning", "⚠") + theme.fg("dim", " Headroom pending model switch"));
+			ctx.ui.setStatus(STATUS_KEY, theme.fg("warning", "⚠") + theme.fg("dim", compact ? " HR pending" : " Headroom pending model switch"));
 			return;
 		}
 		if (status === "error") {
-			ctx.ui.setStatus(STATUS_KEY, theme.fg("error", "❌") + theme.fg("dim", " Headroom error"));
+			ctx.ui.setStatus(STATUS_KEY, theme.fg("error", "❌") + theme.fg("dim", compact ? " HR error" : " Headroom error"));
 			return;
 		}
 		ctx.ui.setStatus(STATUS_KEY, undefined);
@@ -200,7 +204,7 @@ export function registerHeadroomExtension(
 			const attempt = runtime.prepareWrap(options);
 			const result = await attempt.proxy.ensureRunning((message) => {
 				if (ctx.hasUI) {
-					ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
+					if (!compactStatus(ctx)) ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
 					setWorkingMessage(ctx, message);
 				}
 			});
@@ -311,7 +315,7 @@ export function registerHeadroomExtension(
 		setStatus(ctx, "starting");
 		const attempt = runtime.prepareWrap(options);
 		const result = await attempt.proxy.ensureRunning((message) => {
-			if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
+			if (ctx.hasUI && !compactStatus(ctx)) ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
 		});
 
 		if (!result.ok) {

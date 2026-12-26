@@ -8,6 +8,10 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ## [Unreleased]
 
+### Added
+
+- Try Pi’s native footer with `MYPAC_NATIVE_FOOTER=1 pi`. The trial keeps compact provider quota bars, reset times, and Headroom savings in the native status row without changing the default footer. ([#572](https://github.com/ladislas/mypac/issues/572))
+
 ### Changed
 
 - Upgrade the five exact Pi development and peer pins to 1.12.0, resolving the semver and minimatch advisories while retaining TypeBox 1.3.27. ([#572](https://github.com/ladislas/mypac/issues/572))

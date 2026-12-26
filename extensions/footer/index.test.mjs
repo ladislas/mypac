@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -25,6 +25,7 @@ function createEventBus() {
 
 function createHarness(mode = "tui", sessionManager) {
 	const events = new Map();
+	const statuses = new Map([["ask-mode", "ask"], ["persona", "reviewer"], ["headroom", "Headroom"]]);
 	let footerFactory;
 	let footerCalls = 0;
 	let renderRequests = 0;
@@ -34,6 +35,7 @@ function createHarness(mode = "tui", sessionManager) {
 		on: (event, handler) => events.set(event, handler),
 		getThinkingLevel: () => "medium",
 	};
+	const theme = { fg: (_color, text) => text };
 	const ctx = {
 		mode,
 		hasUI: mode === "tui" || mode === "rpc",
@@ -47,6 +49,8 @@ function createHarness(mode = "tui", sessionManager) {
 			getEntries: () => [],
 		},
 		ui: {
+			theme,
+			setStatus: (key, text) => text === undefined ? statuses.delete(key) : statuses.set(key, text),
 			setFooter: (factory) => {
 				footerCalls++;
 				footerFactory = factory;
@@ -58,14 +62,54 @@ function createHarness(mode = "tui", sessionManager) {
 		onBranchChange: () => () => {},
 	};
 	const tui = { requestRender: () => { renderRequests++; } };
-	const theme = { fg: (_color, text) => text };
-
 	registerFooterExtension(pi);
 	events.get("session_start")({ type: "session_start" }, ctx);
 	const footer = footerFactory?.(tui, theme, footerData);
 
-	return { eventBus, footer, footerCalls, get renderRequests() { return renderRequests; } };
+	return {
+		eventBus, footer, footerCalls, statuses, get renderRequests() { return renderRequests; },
+		emit: (type, event = {}) => events.get(type)?.({ type, ...event }, ctx),
+	};
 }
+
+test("native footer trial publishes quota and savings without replacing Pi's footer or other statuses", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "mypac-native-footer-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	for (const [key, value] of Object.entries({ PI_CODING_AGENT_DIR: dir, MYPAC_NATIVE_FOOTER: "1" })) {
+		const previous = process.env[key];
+		process.env[key] = value;
+		t.after(() => {
+			if (previous === undefined) delete process.env[key];
+			else process.env[key] = previous;
+		});
+	}
+	await writeFile(join(dir, "auth.json"), JSON.stringify({ "openai-codex": { access: "fixture" } }));
+	t.mock.method(Date, "now", () => 0);
+	t.mock.method(globalThis, "fetch", async () => Response.json({ rate_limit: {
+		primary_window: { used_percent: 40, reset_at: 3600 },
+		secondary_window: { used_percent: 80, reset_at: 86400 },
+	} }));
+
+	const harness = createHarness();
+	try {
+		assert.equal(harness.footerCalls, 0);
+		await new Promise(setImmediate);
+		assert.equal(harness.statuses.get("footer-quota"), "[Codex 5h ━━━── 60% 1h · 7d ━──── 20% 1d]");
+		assert.deepEqual([...harness.statuses.keys()].sort((a, b) => a.localeCompare(b)), ["ask-mode", "footer-quota", "headroom", "persona"]);
+		harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status: "working", tokensSaved: 1234, compressionPercent: 17.6 });
+		assert.equal(harness.statuses.get("headroom-savings"), "1.2k/18%");
+		assert.equal(harness.statuses.get("headroom"), "Headroom");
+		assert.equal(harness.statuses.get("ask-mode"), "ask");
+		assert.equal(harness.statuses.get("persona"), "reviewer");
+		harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status: "error" });
+		assert.equal(harness.statuses.has("headroom-savings"), false);
+		harness.emit("model_select", { model: { provider: "unsupported" } });
+		assert.equal(harness.statuses.has("footer-quota"), false);
+	} finally {
+		harness.footer?.dispose();
+		harness.emit("session_shutdown");
+	}
+});
 
 test("footer updates Headroom indicator from shared event bus", () => {
 	const harness = createHarness();

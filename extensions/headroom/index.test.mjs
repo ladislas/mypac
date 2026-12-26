@@ -120,6 +120,26 @@ test("session_start auto-starts Headroom in TUI when globally enabled", async ()
 	assert.equal(footerEvents[0].data.status, "working");
 });
 
+test("native footer trial keeps Headroom startup and ready statuses compact", async (t) => {
+	const previous = process.env.MYPAC_NATIVE_FOOTER;
+	process.env.MYPAC_NATIVE_FOOTER = "1";
+	t.after(() => {
+		if (previous === undefined) delete process.env.MYPAC_NATIVE_FOOTER;
+		else process.env.MYPAC_NATIVE_FOOTER = previous;
+	});
+	const { events, ctx, statuses } = createHarness({
+		globalSettings: { headroom: { enabled: true } },
+		ensureRunning: (_proxy, onStatus) => {
+			onStatus("Waiting for Headroom proxy... 12s elapsed");
+			return { ok: true, managed: true };
+		},
+	});
+
+	await events.get("session_start")({}, ctx);
+
+	assert.deepEqual(statuses.map(({ value }) => value), ["⏳ HR starting", "✓ HR"]);
+});
+
 test("auto-start warns when a reused proxy cannot confirm bash exclusion", async () => {
 	for (const health of [{ config: { exclude_tools: ["read"] } }, {}, { config: { exclude_tools: ["bash"] } }]) {
 		const { events, ctx, notifications } = createHarness({

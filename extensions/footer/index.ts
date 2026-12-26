@@ -1,6 +1,6 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import type { FooterHeadroomState, FooterProviderUsage } from "./helpers.ts";
-import { renderFooterLines, sumUsageFromEntries } from "./helpers.ts";
+import { formatProviderUsageStatus, formatTokens, renderFooterLines, sumUsageFromEntries } from "./helpers.ts";
 import { HEADROOM_FOOTER_STATE_EVENT, parseHeadroomFooterState } from "../headroom/state.ts";
 import { detectUsageProvider, fetchProviderUsage } from "./usage.ts";
 
@@ -16,6 +16,8 @@ function isUsingSubscription(ctx: any): boolean {
 }
 
 export default function (pi: ExtensionAPI) {
+	const useNativeFooter = process.env.MYPAC_NATIVE_FOOTER === "1";
+	let nativeUi: ExtensionUIContext | undefined;
 	let latestUsage: FooterProviderUsage | null = null;
 	let activeUsageProvider: ReturnType<typeof detectUsageProvider> = null;
 	let tuiRef: { requestRender: () => void } | null = null;
@@ -28,33 +30,36 @@ export default function (pi: ExtensionAPI) {
 		refreshTimer = null;
 	}
 
+	function updateUsageDisplay(): void {
+		if (nativeUi) {
+			// Pi 1.12 sorts status keys alphabetically; keep quotas ahead of Headroom.
+			nativeUi.setStatus("footer-quota", latestUsage
+				? formatProviderUsageStatus(latestUsage, nativeUi.theme, pi.getThinkingLevel())
+				: undefined);
+		} else {
+			tuiRef?.requestRender();
+		}
+	}
+
 	function refreshUsage(modelProvider: string | undefined): void {
 		const usageProvider = detectUsageProvider(modelProvider);
-		activeUsageProvider = usageProvider;
-		if (!usageProvider) {
+		if (!usageProvider || (nativeUi && activeUsageProvider !== usageProvider)) {
 			latestUsage = null;
-			stopRefreshTimer();
-			tuiRef?.requestRender();
-			return;
+			updateUsageDisplay();
 		}
-
-		fetchProviderUsage(usageProvider)
-			.then((usage) => {
-				if (activeUsageProvider !== usageProvider) return;
-				latestUsage = usage;
-				tuiRef?.requestRender();
-			})
-			.catch(() => {});
+		activeUsageProvider = usageProvider;
+		refreshActiveUsage();
 	}
 
 	function refreshActiveUsage(): void {
 		const usageProvider = activeUsageProvider;
 		if (!usageProvider) return;
+		const ui = nativeUi;
 		fetchProviderUsage(usageProvider)
 			.then((usage) => {
-				if (activeUsageProvider !== usageProvider) return;
+				if (activeUsageProvider !== usageProvider || nativeUi !== ui) return;
 				latestUsage = usage;
-				tuiRef?.requestRender();
+				updateUsageDisplay();
 			})
 			.catch(() => {});
 	}
@@ -65,8 +70,45 @@ export default function (pi: ExtensionAPI) {
 		refreshTimer = setInterval(refreshActiveUsage, USAGE_REFRESH_INTERVAL_MS);
 	}
 
+	function updateNativeHeadroomSavings(): void {
+		if (!nativeUi) return;
+		const { status, tokensSaved, compressionPercent } = headroomState;
+		const parts: string[] = [];
+		if (status === "working") {
+			if (tokensSaved !== undefined) parts.push(formatTokens(tokensSaved));
+			if (compressionPercent !== undefined) parts.push(`${Math.round(compressionPercent)}%`);
+		}
+		nativeUi.setStatus("headroom-savings", parts.length ? nativeUi.theme.fg("dim", parts.join("/")) : undefined);
+	}
+
+	if (useNativeFooter) {
+		pi.events.on(HEADROOM_FOOTER_STATE_EVENT, (data) => {
+			const state = parseHeadroomFooterState(data);
+			if (!state) return;
+			headroomState = state;
+			updateNativeHeadroomSavings();
+		});
+		pi.on("session_shutdown", () => {
+			stopRefreshTimer();
+			activeUsageProvider = null;
+			latestUsage = null;
+			headroomState = { status: "not_started" };
+			updateUsageDisplay();
+			updateNativeHeadroomSavings();
+			nativeUi = undefined;
+		});
+	}
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
+
+		if (useNativeFooter) {
+			nativeUi = ctx.ui;
+			updateNativeHeadroomSavings();
+			refreshUsage(ctx.model?.provider);
+			startRefreshTimer();
+			return;
+		}
 
 		ctx.ui.setFooter((tui, theme, footerData) => {
 			tuiRef = tui;
@@ -112,6 +154,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("model_select", (event) => {
+		if (useNativeFooter && !nativeUi) return;
 		refreshUsage(event.model?.provider);
 		startRefreshTimer();
 	});
