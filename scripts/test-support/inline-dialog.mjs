@@ -12,7 +12,7 @@ export function createInlineDialogHarness() {
 	const calls = [];
 	const host = Object.create(InteractiveMode.prototype);
 	host.extensionDialogs = [];
-	host.editor = { getText: () => "", setText() {} };
+	host.editor = { getText: () => "", setText() {}, invalidate() {} };
 	host.editorContainer = new Container();
 	host.keybindings = getKeybindings();
 	host.ui = { requestRender() {}, setFocus() {} };
