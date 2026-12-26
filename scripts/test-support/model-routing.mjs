@@ -1,4 +1,5 @@
 import http from "node:http";
+import zlib from "node:zlib";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 
 export const HANG_RESPONSE = Symbol("hang-response");
@@ -9,9 +10,13 @@ export async function createModelServer(t, responses = []) {
 	let signalRequestReceived;
 	const requestReceived = new Promise((resolve) => { signalRequestReceived = resolve; });
 	const server = http.createServer((request, response) => {
-		let body = "";
-		request.on("data", (chunk) => { body += chunk; });
+		const chunks = [];
+		request.on("data", (chunk) => { chunks.push(chunk); });
 		request.on("end", () => {
+			const bytes = Buffer.concat(chunks);
+			const body = (request.headers["content-encoding"] === "zstd"
+				? zlib.zstdDecompressSync(bytes)
+				: bytes).toString("utf8");
 			let parsedBody;
 			try {
 				parsedBody = body ? JSON.parse(body) : undefined;
