@@ -4,12 +4,10 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import {
 	formatLocationLine,
 	formatModelName,
-	formatSessionLine,
 	formatStatusSegment,
 	getBudgetColor,
 	getContextColor,
 	renderFooterLines,
-	renderProviderUsageLines,
 	sumUsageFromEntries,
 } from "./helpers.ts";
 
@@ -46,7 +44,7 @@ test("sumUsageFromEntries totals assistant, tool, and summary usage once", () =>
 });
 
 test("formatModelName includes provider when available", () => {
-	assert.equal(formatModelName({ provider: "openai-codex", id: "gpt-5.5", reasoning: true }, "medium"), "openai-codex/gpt-5.5");
+	assert.equal(formatModelName({ provider: "openai-codex", id: "gpt-5.5", reasoning: true }), "openai-codex/gpt-5.5");
 });
 
 test("formatLocationLine separates cwd and branch without parentheses", () => {
@@ -56,10 +54,6 @@ test("formatLocationLine separates cwd and branch without parentheses", () => {
 		formatLocationLine({ cwd: `${home}/dev/ladislas/mypac`, branch: "ladislas/feature/footer_token-budget-indicators" }),
 		"~/dev/ladislas/mypac · ladislas/feature/footer_token-budget-indicators",
 	);
-});
-
-test("formatSessionLine keeps short session id and simplified issue name", () => {
-	assert.equal(formatSessionLine({ sessionId: "abc123456789", sessionName: "lwot - issue #265" }), "session abc12345 · lwot #265");
 });
 
 test("long location is truncated to keep session metadata on the first line", () => {
@@ -120,30 +114,7 @@ test("context color warns before and turns red at the fixed 120k dumb zone", () 
 	assert.equal(getContextColor(120_000), "error");
 });
 
-test("provider usage label puts provider before usage", () => {
-	const theme = { fg: (_color, text) => text };
-	const [line] = renderProviderUsageLines({ provider: "Codex", windows: [{ label: "5h", usedPercent: 25 }] }, 80, theme);
-
-	assert.match(line, /^Codex usage\b/);
-	assert.doesNotMatch(line, /^usage Codex\b/);
-});
-
-test("provider usage label uses current thinking level color", () => {
-	const theme = { fg: (color, text) => `<${color}>${text}</${color}>` };
-	const [line] = renderProviderUsageLines({ provider: "Codex", windows: [{ label: "5h", usedPercent: 25 }] }, 120, theme, "high");
-
-	assert.match(line, /^<thinkingHigh>Codex<\/thinkingHigh><dim> usage<\/dim>/);
-});
-
-test("provider usage uses compact separators", () => {
-	const theme = { fg: (_color, text) => text };
-	const [line] = renderProviderUsageLines({ provider: "Codex", windows: [{ label: "5h", usedPercent: 25 }, { label: "7d", usedPercent: 5 }] }, 120, theme);
-
-	assert.match(line, /Codex usage · 5h/);
-	assert.doesNotMatch(line, /   ·   /);
-});
-
-test("written thinking level uses current thinking level color", () => {
+test("model thinking level and provider quota label use the current thinking color", () => {
 	const theme = { fg: (color, text) => `<${color}>${text}</${color}>` };
 	const lines = renderFooterLines(
 		{
@@ -151,6 +122,7 @@ test("written thinking level uses current thinking level color", () => {
 			usingSubscription: false,
 			model: { provider: "openai-codex", id: "gpt-5.5", reasoning: true },
 			thinkingLevel: "high",
+			providerUsage: { provider: "Codex", windows: [{ label: "5h", usedPercent: 25 }] },
 		},
 		120,
 		theme,
@@ -158,6 +130,7 @@ test("written thinking level uses current thinking level color", () => {
 
 	assert.match(lines.join("\n"), /<thinkingHigh>high<\/thinkingHigh>/);
 	assert.doesNotMatch(lines.join("\n"), /<accent>high<\/accent>/);
+	assert.match(lines.at(-1), /^<thinkingHigh>Codex<\/thinkingHigh><dim> usage<\/dim>/);
 });
 
 test("maximum thinking level uses thinkingMax color", () => {
@@ -186,7 +159,7 @@ test("headroom indicator renders on provider usage line with savings", () => {
 			usingSubscription: false,
 			model: { provider: "openai-codex", id: "gpt-5.5", reasoning: true },
 			thinkingLevel: "medium",
-			providerUsage: { provider: "Codex", windows: [{ label: "5h", usedPercent: 29, resetsIn: "21m" }] },
+			providerUsage: { provider: "Codex", windows: [{ label: "5h", usedPercent: 29, resetsIn: "21m" }, { label: "7d", usedPercent: 5 }] },
 			headroomState: { status: "working", tokensSaved: 1234, compressionPercent: 17.6 },
 		},
 		140,
@@ -195,7 +168,7 @@ test("headroom indicator renders on provider usage line with savings", () => {
 
 	const usageLine = lines.find((line) => line.includes("Codex usage"));
 	assert.ok(usageLine);
-	assert.match(usageLine, /^Codex usage · 5h/);
+	assert.match(usageLine, /^Codex usage · 5h ━{7}─{3} 71% 21m · 7d ━{10} 95%/);
 	assert.match(usageLine, /Headroom ✓ \(1\.2k\/18%\)$/);
 	assert.ok(usageLine.includes("   Headroom"));
 });

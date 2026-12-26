@@ -1,7 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { FooterHeadroomState, FooterProviderUsage } from "./helpers.ts";
-import { renderFooterLines, sumUsageFromEntries } from "./helpers.ts";
-import { HEADROOM_FOOTER_STATE_EVENT, parseHeadroomFooterState } from "../headroom/state.ts";
+import { renderFooterLines, sumUsageFromEntries, type FooterProviderUsage } from "./helpers.ts";
+import { HEADROOM_FOOTER_STATE_EVENT, parseHeadroomFooterState, type HeadroomFooterState } from "../headroom/state.ts";
 import { detectUsageProvider, fetchProviderUsage } from "./usage.ts";
 
 const USAGE_REFRESH_INTERVAL_MS = 5 * 60_000;
@@ -16,62 +15,42 @@ function isUsingSubscription(ctx: any): boolean {
 }
 
 export default function (pi: ExtensionAPI) {
-	let latestUsage: FooterProviderUsage | null = null;
-	let activeUsageProvider: ReturnType<typeof detectUsageProvider> = null;
-	let tuiRef: { requestRender: () => void } | null = null;
-	let refreshTimer: ReturnType<typeof setInterval> | null = null;
-	let headroomState: FooterHeadroomState = { status: "not_started" };
-
-	function stopRefreshTimer(): void {
-		if (!refreshTimer) return;
-		clearInterval(refreshTimer);
-		refreshTimer = null;
-	}
-
-	function refreshUsage(modelProvider: string | undefined): void {
-		const usageProvider = detectUsageProvider(modelProvider);
-		activeUsageProvider = usageProvider;
-		if (!usageProvider) {
-			latestUsage = null;
-			stopRefreshTimer();
-			tuiRef?.requestRender();
-			return;
-		}
-
-		fetchProviderUsage(usageProvider)
-			.then((usage) => {
-				if (activeUsageProvider !== usageProvider) return;
-				latestUsage = usage;
-				tuiRef?.requestRender();
-			})
-			.catch(() => {});
-	}
-
-	function refreshActiveUsage(): void {
-		const usageProvider = activeUsageProvider;
-		if (!usageProvider) return;
-		fetchProviderUsage(usageProvider)
-			.then((usage) => {
-				if (activeUsageProvider !== usageProvider) return;
-				latestUsage = usage;
-				tuiRef?.requestRender();
-			})
-			.catch(() => {});
-	}
-
-	function startRefreshTimer(): void {
-		stopRefreshTimer();
-		if (!activeUsageProvider) return;
-		refreshTimer = setInterval(refreshActiveUsage, USAGE_REFRESH_INTERVAL_MS);
-	}
+	let activeFooter: { selectProvider: (modelProvider: string | undefined) => void; dispose: () => void } | undefined;
+	let headroomState: HeadroomFooterState = { status: "not_started" };
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 
 		ctx.ui.setFooter((tui, theme, footerData) => {
-			tuiRef = tui;
-			refreshUsage(ctx.model?.provider);
-			startRefreshTimer();
+			let latestUsage: FooterProviderUsage | null = null;
+			let usageProvider: ReturnType<typeof detectUsageProvider> = null;
+			let refreshTimer: ReturnType<typeof setInterval> | undefined;
+			let requestId = 0;
+
+			function refreshUsage(): void {
+				const id = ++requestId;
+				if (!usageProvider) return;
+				fetchProviderUsage(usageProvider)
+					.then((usage) => {
+						if (id !== requestId) return;
+						latestUsage = usage;
+						tui.requestRender();
+					})
+					.catch(() => {});
+			}
+
+			function selectProvider(modelProvider: string | undefined): void {
+				const nextProvider = detectUsageProvider(modelProvider);
+				if (nextProvider !== usageProvider) {
+					usageProvider = nextProvider;
+					latestUsage = null;
+					tui.requestRender();
+				}
+				clearInterval(refreshTimer);
+				refreshUsage();
+				refreshTimer = usageProvider ? setInterval(refreshUsage, USAGE_REFRESH_INTERVAL_MS) : undefined;
+			}
+
 			const unsubscribeBranch = footerData.onBranchChange(() => tui.requestRender());
 			const unsubscribeHeadroom = pi.events.on(HEADROOM_FOOTER_STATE_EVENT, (data) => {
 				const state = parseHeadroomFooterState(data);
@@ -80,13 +59,19 @@ export default function (pi: ExtensionAPI) {
 				tui.requestRender();
 			});
 
+			function dispose(): void {
+				if (activeFooter?.dispose !== dispose) return;
+				activeFooter = undefined;
+				requestId++;
+				clearInterval(refreshTimer);
+				unsubscribeBranch();
+				unsubscribeHeadroom();
+			}
+
+			activeFooter = { selectProvider, dispose };
+			selectProvider(ctx.model?.provider);
 			return {
-				dispose: () => {
-					unsubscribeBranch();
-					unsubscribeHeadroom();
-					tuiRef = null;
-					stopRefreshTimer();
-				},
+				dispose,
 				invalidate() {},
 				render(width: number): string[] {
 					return renderFooterLines(
@@ -111,8 +96,6 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 
-	pi.on("model_select", (event) => {
-		refreshUsage(event.model?.provider);
-		startRefreshTimer();
-	});
+	pi.on("model_select", (event) => activeFooter?.selectProvider(event.model?.provider));
+	pi.on("session_shutdown", () => activeFooter?.dispose());
 }

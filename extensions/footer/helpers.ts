@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { HeadroomFooterState } from "../headroom/state.ts";
 
 export interface FooterUsageTotals {
 	input: number;
@@ -31,13 +32,7 @@ export interface FooterRenderData {
 	thinkingLevel?: string;
 	contextUsage?: FooterContextUsage;
 	providerUsage?: FooterProviderUsage | null;
-	headroomState?: FooterHeadroomState;
-}
-
-export interface FooterHeadroomState {
-	status: "working" | "error" | "not_started";
-	tokensSaved?: number;
-	compressionPercent?: number;
+	headroomState?: HeadroomFooterState;
 }
 
 export interface FooterUsageWindow {
@@ -126,7 +121,7 @@ function getThinkingColor(thinkingLevel?: string): string {
 	}
 }
 
-export function formatModelName(model?: FooterModelRef, _thinkingLevel?: string): string {
+export function formatModelName(model?: FooterModelRef): string {
 	if (!model?.id) return "no-model";
 	const provider = model.provider ? `${model.provider}/` : "";
 	return `${provider}${model.id}`;
@@ -140,11 +135,6 @@ export function formatLocationLine(data: Pick<FooterRenderData, "cwd" | "branch"
 		return data.branch ? `${cwd} · ${data.branch}` : cwd;
 	}
 	return "";
-}
-
-export function formatSessionLine(data: Pick<FooterRenderData, "sessionId" | "sessionName">): string {
-	const meta = formatSessionMeta(data);
-	return meta ? `session ${meta}` : "session";
 }
 
 function formatSessionMeta(data: Pick<FooterRenderData, "sessionId" | "sessionName">): string {
@@ -187,7 +177,7 @@ export function renderFooterLines(data: FooterRenderData, width: number, theme: 
 }
 
 function buildModelSegments(data: FooterRenderData, theme: any): string[] {
-	const model = theme.fg("dim", formatModelName(data.model, data.thinkingLevel));
+	const model = theme.fg("dim", formatModelName(data.model));
 	const segments = [model];
 	if (data.model?.reasoning && data.thinkingLevel && data.thinkingLevel !== "off") {
 		segments.push(theme.fg(getThinkingColor(data.thinkingLevel), data.thinkingLevel));
@@ -288,12 +278,6 @@ function renderUsageBar(usedPercent: number, theme: any): string {
 	const filled = Math.round((remainingPercent / 100) * width);
 	const color = getBudgetColor(remainingPercent);
 	return theme.fg(color, BAR_FILLED.repeat(filled)) + theme.fg("dim", BAR_EMPTY.repeat(width - filled));
-}
-
-export function renderProviderUsageLines(usage: FooterProviderUsage, width: number, theme: any, thinkingLevel?: string): string[] {
-	const safeWidth = Math.max(1, width);
-	const parts = buildUsageParts(usage, theme, thinkingLevel);
-	return [renderUsageLine(parts, safeWidth, theme)];
 }
 
 function renderUsageLine(parts: { left: string; windows: string[]; right?: string }, width: number, theme: any): string {

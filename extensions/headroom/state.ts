@@ -33,14 +33,6 @@ export function parseHeadroomFooterState(data: unknown): HeadroomFooterState | n
 	};
 }
 
-export function extractHeadroomSavings(stats: unknown): Pick<HeadroomFooterState, "tokensSaved" | "compressionPercent"> {
-	const compression = (stats as { summary?: { compression?: { total_tokens_removed?: unknown; avg_compression_pct?: unknown } } } | undefined)?.summary?.compression;
-	return {
-		tokensSaved: typeof compression?.total_tokens_removed === "number" ? compression.total_tokens_removed : undefined,
-		compressionPercent: typeof compression?.avg_compression_pct === "number" ? compression.avg_compression_pct : undefined,
-	};
-}
-
 export function extractHeadroomStatsSnapshot(stats: unknown): HeadroomStatsSnapshot | null {
 	const input = stats as {
 		tokens?: { input?: unknown; saved?: unknown };

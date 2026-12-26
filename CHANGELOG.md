@@ -29,6 +29,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Clear stale provider quotas on model changes and ignore out-of-order refreshes or responses from a closed footer, without changing the custom footer layout. ([#575](https://github.com/ladislas/mypac/issues/575))
 - Keep literal leading `@` in `/context` skill-read tracking so reading a different file no longer marks the similarly named skill as loaded. ([#572](https://github.com/ladislas/mypac/issues/572))
 - Count persisted Pi cache-warming usage once in the footer and session breakdown, attributing it to the model that incurred it without treating it as conversation context. ([#566](https://github.com/ladislas/mypac/issues/566))
 - Keep bash results readable through Headroom by using SSE for routed Codex requests and excluding `bash` from lossy compression on managed proxies. ([#560](https://github.com/ladislas/mypac/issues/560))
