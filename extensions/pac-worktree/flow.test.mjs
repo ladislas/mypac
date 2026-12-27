@@ -1,105 +1,173 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import extension, { ensureWorktree } from "./index.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import extension from "./index.ts";
+import { buildLaunchCommand } from "./launcher.ts";
 
-function withDraft(value, fn) {
-	const previous = process.env.PAC_WORKTREE_DRAFT_ISSUE;
-	if (value === undefined) delete process.env.PAC_WORKTREE_DRAFT_ISSUE;
-	else process.env.PAC_WORKTREE_DRAFT_ISSUE = value;
-	return Promise.resolve().then(fn).finally(() => {
-		if (previous === undefined) delete process.env.PAC_WORKTREE_DRAFT_ISSUE;
-		else process.env.PAC_WORKTREE_DRAFT_ISSUE = previous;
-	});
-}
+const repo = "ladislas/mypac";
+const issue = `https://github.com/${repo}/issues/550`;
+const pr = `https://github.com/${repo}/pull/551`;
+const legacy = "alice/feature/550-legacy_title";
+const tip = "a".repeat(40);
+const nodes = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } });
 
-function setup({ entries = [], branches = [], labels = [], approvals = { state: "approved", commands: [] }, switchResult, launchResult } = {}) {
-	const calls = [], notices = [], commands = new Map(), events = new Map();
-	let createdBranch;
+function setup({ entries = [], branches = [], heads = {}, linked = [], labels = [], headRepo = repo, approvals = { state: "approved", commands: [] }, switchError, launchError } = {}) {
+	const calls = [], notices = [], commands = new Map(), events = new Map(), sent = [];
+	let created;
 	const pi = {
 		registerCommand: (name, command) => commands.set(name, command),
 		on: (name, handler) => events.set(name, handler),
-		async exec(command, args, options) {
-			calls.push({ command, args, options });
+		getCommands: () => [{ name: "pac-lwot", source: "prompt" }],
+		sendUserMessage: (...args) => sent.push(args),
+		async exec(command, args) {
+			calls.push([command, args]);
 			const success = (stdout = "") => ({ code: 0, stderr: "", stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout) });
-			if (command === "gh") return success(args[0] === "repo" ? "ladislas/mypac" : { number: 550, title: "A new title", url: "https://github.com/ladislas/mypac/issues/550", labels });
+			const fail = (stderr) => ({ code: 1, stderr, stdout: "" });
+			if (command === "gh" && args[0] === "repo") return success(repo);
+			if (command === "gh" && args[0] === "api") return success(args.includes("number=551") ? {
+				__typename: "PullRequest", number: 551, title: "Implementation", url: pr, headRefName: legacy, headRepository: { nameWithOwner: headRepo }, headRefOid: tip,
+			} : {
+				__typename: "Issue", number: 550, title: "A changed title", url: issue, labels: nodes(labels), linkedBranches: nodes([]),
+				closedByPullRequestsReferences: nodes(linked.map((headRefName) => ({ headRefName, headRepository: { nameWithOwner: repo } }))),
+			});
 			if (command === "git") {
-				if (args[0] === "for-each-ref") return success(branches.join("\n"));
-				if (args[0] === "show-ref") return { ...success(), code: branches.includes(args.at(-1).replace("refs/heads/", "")) ? 0 : 1 };
-				if (args[0] === "check-ref-format") return success();
+				if (args[0] === "for-each-ref") return success([...branches, ...entries.map(({ branch }) => branch)].join("\n"));
+				if (args[0] === "remote") return success(args.length === 1 ? "origin\n" : `https://github.com/${repo}.git\n`);
+				if (args[0] === "ls-remote") return success(args.includes("--symref") ? `ref: refs/heads/trunk\tHEAD\n${tip}\tHEAD\n` : Object.entries(heads).map(([branch, sha]) => `${sha}\trefs/heads/${branch}`).join("\n"));
+				if (args[0] === "rev-parse") return success(tip);
+				if (args[0] === "rev-list") return success("2\t3\n");
+				if (["check-ref-format", "branch", "fetch"].includes(args[0])) return success();
 			}
 			if (command === "wt") {
-				if (args[0] === "list") return success(createdBranch ? [...entries, { branch: createdBranch, path: "/tmp/my 'worktree" }] : entries);
+				if (args[0] === "list") return success(created ? [...entries, created] : entries);
 				if (args[0] === "config") return success(approvals);
-				if (args[0] === "switch") { createdBranch = args.at(-1); return switchResult ?? success(); }
+				if (args[0] === "switch") {
+					if (switchError) return fail(switchError);
+					const branch = args.at(-1), path = `/tmp/my 'worktrees/${branch.replaceAll("/", "-")}`;
+					created = { branch, path };
+					return success({ ...created, action: "created", created_branch: args.includes("--create") });
+				}
 			}
-			if (command === "/usr/bin/osascript") return launchResult ?? success();
+			if (command === "/usr/bin/osascript") return launchError ? fail(launchError) : success();
 			throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
 		},
 	};
 	extension(pi);
-	const ctx = { cwd: "/repo", mode: "tui", hasUI: true, ui: { notify: (text, level) => notices.push({ text, level }) } };
-	return { calls, notices, commands, events, pi, ctx, run: (args) => commands.get("pac-worktree").handler(args, ctx) };
+	const ctx = { cwd: "/repo", mode: "tui", hasUI: true, sessionManager: { getBranch: () => [] }, ui: { notify: (text, level) => notices.push({ text, level }) } };
+	return { calls, notices, commands, events, pi, ctx, sent, run: (args, name = "pac-worktree") => commands.get(name).handler(args, ctx) };
 }
 
-for (const input of ["550", "https://github.com/LADISLAS/MYPAC/issues/550"]) {
-	test(`direct ${input} reuses exact issue identity after title changes`, async () => {
-		const branch = "ladislas/bugfix/550-original-title";
-		const h = setup({ entries: [{ branch, path: "/old/path" }, { branch: "ladislas/feature/5500-other", path: "/other" }] });
+const switches = (h) => h.calls.filter(([cmd, args]) => cmd === "wt" && args[0] === "switch").map(([, args]) => args);
+const launch = (h) => h.calls.find(([cmd]) => cmd === "/usr/bin/osascript")?.[1].at(-1);
+
+for (const branch of [legacy, "ladislas/feature/550", "ladislas/release/550-original"]) {
+	test(`issue reopens ${branch} despite title, override and unrelated numeric branch`, async () => {
+		const h = setup({ entries: [{ branch, path: "/old/path" }], branches: ["ladislas/feature/5500-other", "ladislas/chore/550-other"] });
+		await h.run(`${issue} --type bugfix`);
+		assert.match(h.notices.at(-1).text, /Reusing existing worktree[\s\S]*\/old\/path/);
+		assert.equal(switches(h).length, 0);
+	});
+}
+
+for (const input of ["551", "pr 551", pr, "550"]) {
+	test(`${input} converges on a published exact branch from a different machine`, async () => {
+		const h = setup({ heads: { [legacy]: tip }, linked: [legacy] });
 		await h.run(input);
-		assert.ok(h.notices.some(({ text }) => text.includes(`Reusing existing worktree for #550`) && text.includes(branch)));
-		assert.equal(h.calls.filter(({ args }) => args[0] === "switch").length, 0);
+		assert.match(h.notices.at(-1).text, /Created worktree/);
+		const approval = h.calls.findIndex(([cmd, args]) => cmd === "wt" && args[0] === "config");
+		const fetch = h.calls.findIndex(([cmd, args]) => cmd === "git" && args[0] === "fetch" && args.at(-1) === `refs/heads/${legacy}:refs/remotes/origin/${legacy}`);
+		const tracking = h.calls.findIndex(([cmd, args]) => cmd === "git" && args.join(" ") === `branch --track -- ${legacy} refs/remotes/origin/${legacy}`);
+		assert.ok(approval >= 0 && approval < fetch && fetch < tracking);
+		assert.equal(switches(h)[0].at(-1), legacy);
+		assert.equal(switches(h)[0].includes("--create"), false);
 	});
 }
 
-for (const branch of [
-	"scratch/550-not-an-issue", "ladislas/chore/550-maintenance", "feature/550-no-owner",
-	"archive/ladislas/feature/550-copy", "ladislas/feature/topic/550-nested", "ladislas/feature/550",
-	"ladislas/feature/5500-other",
-]) {
-	test(`unrelated numeric branch ${branch} is not selected as an issue worktree`, async () => {
-		const h = setup({ entries: [{ branch, path: "/unrelated" }], branches: [branch] });
-		await h.run("550 --type bugfix");
-		assert.deepEqual(h.calls.find(({ args }) => args[0] === "switch")?.args,
-			["switch", "--create", "--no-cd", "ladislas/bugfix/550-a-new-title"]);
-	});
-}
-
-for (const branch of ["alice/feature/550-original-title", "ladislas/bugfix/550_original_title", "ladislas/release/550-original-title"]) {
-	test(`recognized branch ${branch} is reused despite unrelated numeric branches and a type override`, async () => {
-		const h = setup({ entries: [{ branch, path: "/old/path" }], branches: ["scratch/550-not-an-issue", "ladislas/chore/550-other"] });
-		await h.run("550 --type bugfix");
-		assert.ok(h.notices.some(({ text }) => text.includes("Reusing existing worktree") && text.includes(branch)));
-		assert.equal(h.calls.filter(({ args }) => args[0] === "switch").length, 0);
-	});
-}
-
-test("ambiguous historical issue branches fail clearly without mutation", async () => {
-	const h = setup({ entries: [{ branch: "ladislas/feature/550-old", path: "/old" }], branches: ["ladislas/bugfix/550-other"] });
+test("explicit GitHub associations reuse a remote branch without a numeric name", async () => {
+	const h = setup({ heads: { "some-actual-head": tip }, linked: ["some-actual-head"] });
 	await h.run("550");
-	assert.match(h.notices.at(-1).text, /Multiple branches.*550-old.*550-other/);
-	assert.equal(h.calls.filter(({ args }) => args[0] === "switch").length, 0);
+	assert.equal(switches(h)[0].at(-1), "some-actual-head");
 });
 
-for (const [input, labels, expected] of [
-	["550", [], "feature"], ["550", [{ name: "bug" }], "bugfix"],
-	["550 --type feature", [{ name: "bug" }], "feature"], ["550 --type bugfix", [], "bugfix"], ["550 --type release", [], "release"],
-]) {
-	test(`${input}, labels ${JSON.stringify(labels)} creates ${expected} branch`, async () => {
-		const h = setup({ labels });
+test("ambiguous issue reports candidates without mutation; direct PR selects its own head", async () => {
+	const h = setup({ branches: ["ladislas/bugfix/550-other"], heads: { [legacy]: tip } });
+	await h.run("550");
+	assert.match(h.notices.at(-1).text, /Multiple branches.*550-other.*550-legacy/);
+	assert.equal(switches(h).length, 0);
+	await h.run(pr);
+	assert.equal(switches(h)[0].at(-1), legacy);
+});
+
+test("duplicate checkouts require an explicit path through open", async () => {
+	const h = setup({ entries: [{ branch: legacy, path: "/old/path" }, { branch: legacy, path: "/alternate/path" }] });
+	await h.run(`branch ${legacy}`);
+	assert.match(h.notices.at(-1).text, /Multiple worktrees.*open to choose by path/);
+	assert.equal(switches(h).length, 0);
+	assert.equal(launch(h), undefined);
+});
+
+test("divergence is reported without updating an existing worktree", async () => {
+	const h = setup({ entries: [{ branch: legacy, path: "/old/path" }], heads: { [legacy]: "b".repeat(40) } });
+	await h.run(pr);
+	assert.match(h.notices.at(-1).text, /ahead 2, behind 3.*left unchanged/);
+	assert.ok(!h.calls.some(([, args]) => ["fetch", "branch", "switch", "merge", "rebase", "reset"].includes(args[0])));
+});
+
+test("fork PR fails without fetch or worktree mutation", async () => {
+	const h = setup({ headRepo: "fork/mypac", heads: { [legacy]: tip } });
+	await h.run(pr);
+	assert.match(h.notices.at(-1).text, /Fork PRs/);
+	assert.equal(h.calls.length, 2);
+});
+
+for (const [input, labels, expected] of [["550", [], "feature"], ["550", [{ name: "bug" }], "bugfix"], ["550 --type release", [{ name: "bug" }], "release"]]) {
+	test(`${input}, labels ${JSON.stringify(labels)} creates a short ${expected} branch`, async () => {
+		const h = setup({ labels, branches: ["ladislas/feature/5500-other"] });
 		await h.run(input);
-		const call = h.calls.find(({ args }) => args[0] === "switch");
-		assert.deepEqual(call.args, ["switch", "--create", "--no-cd", `ladislas/${expected}/550-a-new-title`]);
-		assert.ok(h.notices.some(({ text }) => text.includes("Created worktree")));
+		assert.equal(switches(h)[0].at(-1), `ladislas/${expected}/550`);
+		assert.ok(switches(h)[0].includes("--config-set"));
+		assert.match(h.notices.at(-1).text, new RegExp(`Path: .*ladislas-${expected}-550`));
 	});
 }
 
-test("an existing issue branch without a worktree is reused even with an override", async () => {
-	const h = setup({ branches: ["ladislas/feature/550-old"] });
-	await h.run("550 --type bugfix");
-	assert.deepEqual(h.calls.find(({ args }) => args[0] === "switch").args, ["switch", "--no-cd", "ladislas/feature/550-old"]);
+for (const input of ["scratch", "scratch headroom-benchmark"]) {
+	test(`${input} fetches the remote default and creates a fresh blank workspace`, async () => {
+		const h = setup();
+		await h.run(input);
+		assert.match(switches(h)[0].at(-1), /ladislas\/feature\/scratch-(headroom-benchmark|[a-f0-9-]{12})/);
+		assert.equal(switches(h)[0][switches(h)[0].indexOf("--base") + 1], "refs/remotes/origin/trunk");
+		assert.ok(h.calls.some(([cmd, args]) => cmd === "git" && args[0] === "fetch" && args.at(-1) === "refs/heads/trunk:refs/remotes/origin/trunk"));
+		assert.doesNotMatch(launch(h) ?? h.notices.at(-1).text, /PAC_WORKTREE/);
+	});
+}
+
+test("scratch never reuses a like-named branch", async () => {
+	const h = setup({ branches: ["ladislas/feature/scratch-benchmark"] });
+	await h.run("scratch benchmark");
+	assert.match(h.notices.at(-1).text, /already exists/);
+	assert.equal(switches(h).length, 0);
 });
 
-for (const input of ["0", "-1", "9007199254740992", "550 --type nope", "550 extra", "https://github.com/ladislas/mypac/issues/550/extra", "http://github.com/ladislas/mypac/issues/550", "branch --evil"]) {
+for (const approvals of [{ state: "approval_required", commands: [{ template: "npm ci", approved: false }] }, { state: "unknown", commands: [] }]) {
+	test(`approval check fails closed for ${approvals.state}`, async () => {
+		const h = setup({ approvals, heads: { [legacy]: tip } });
+		await h.run(pr);
+		assert.ok(!h.calls.some(([, args]) => ["fetch", "branch", "switch"].includes(args[0])));
+		assert.equal(h.notices.at(-1).level, "error");
+	});
+}
+
+test("failed setup reports hook stderr and never launches Pi", async () => {
+	const h = setup({ switchError: "npm ci failed" });
+	await h.run("550");
+	assert.match(h.notices.at(-1).text, /worktree may remain[\s\S]*npm ci failed/);
+	assert.equal(launch(h), undefined);
+});
+
+for (const input of ["0", "-1", "9007199254740992", "550 --type nope", "550 extra", `${issue}/extra`, "branch --evil"]) {
 	test(`invalid input ${input} makes no external calls`, async () => {
 		const h = setup(); await h.run(input);
 		assert.equal(h.calls.length, 0);
@@ -107,134 +175,113 @@ for (const input of ["0", "-1", "9007199254740992", "550 --type nope", "550 extr
 	});
 }
 
-for (const command of ["list", "ls", "status"]) {
-	test(`${command} delegates to Worktrunk without mutation`, async () => {
+for (const input of ["list", "ls", "status"]) {
+	test(`${input} stays read-only`, async () => {
 		const h = setup({ entries: [{ branch: "main", path: "/repo", is_current: true }] });
-		await h.run(command);
-		assert.deepEqual(h.calls.map(({ command, args }) => [command, args]), [["wt", ["list", "--format=json"]]]);
-		assert.match(h.notices.at(-1).text, /main/);
+		await h.run(input);
+		assert.deepEqual(h.calls, [["wt", ["list", "--format=json", "--config-set", "list.json-schema=1"]]]);
 	});
 }
 
-test("bare command offers menu and dispatches prompted issue", async () => {
-	const h = setup();
-	h.ctx.ui.select = async (_title, options) => { assert.deepEqual(options, ["Issue", "Branch", "List", "Status"]); return "Issue"; };
-	h.ctx.ui.input = async () => "550";
+test("menu offers all workspace modes and dispatches a selected PR", async () => {
+	const h = setup({ heads: { [legacy]: tip } });
+	h.ctx.ui.select = async (_title, choices) => { assert.deepEqual(choices, ["Issue", "PR", "Scratch", "Branch", "Open", "List", "Status"]); return "PR"; };
+	h.ctx.ui.input = async () => "551";
 	await h.run("");
-	assert.ok(h.calls.some(({ args }) => args[0] === "switch"));
+	assert.equal(switches(h)[0].at(-1), legacy);
 });
 
-test("menu cancellation and non-UI usage have no effects", async () => {
-	const h = setup(); h.ctx.ui.select = async () => undefined;
-	await h.run(""); assert.equal(h.calls.length, 0);
-	h.ctx.hasUI = false; await h.run(""); assert.equal(h.calls.length, 0);
-	assert.match(h.notices.at(-1).text, /Usage/);
-});
-
-test("completion offers static commands rather than an unrelated real issue", () => {
-	const h = setup(); const command = h.commands.get("pac-worktree");
-	const complete = command.getArgumentCompletions;
-	assert.deepEqual(complete("").map(({ value }) => value), ["branch ", "list", "status"]);
-	assert.deepEqual(complete("st").map(({ value }) => value), ["status"]);
-	assert.equal(complete("550"), null);
-	assert.equal(complete("https://github.com/"), null);
-	assert.match(command.description, /<issue-number-or-url>/);
-});
-
-test("completion supplies type guidance only for the issue target the user entered", () => {
+test("completion is contextual for branch types and launch modes", () => {
 	const complete = setup().commands.get("pac-worktree").getArgumentCompletions;
-	for (const target of ["123", "https://github.com/owner/repo/issues/42"]) {
-		assert.deepEqual(complete(`${target} `).map(({ value }) => value), [`${target} --type `]);
-		assert.deepEqual(complete(`${target} --type b`).map(({ value }) => value), [`${target} --type bugfix`]);
-	}
-	for (const prefix of ["branch ", "branch --type b", "list ", "not-an-issue "]) {
-		assert.ok((complete(prefix) ?? []).every(({ value }) => !value.includes("--type")));
-	}
+	const values = (prefix) => complete(prefix)?.map(({ value }) => value);
+	assert.deepEqual(values("550 --type b"), ["550 --type bugfix"]);
+	assert.deepEqual(values(`${pr} --re`), [`${pr} --resume`]);
+	assert.deepEqual(values("branch my-branch --c"), ["branch my-branch --continue"]);
+	assert.equal(values(`${pr} --type`), undefined);
 });
 
-for (const approvals of [
-	{ state: "approval_required", commands: [{ template: "npm ci", approved: false }] },
-	{ state: "approved", commands: [{ template: "changed command", approved: false }] },
-	{ state: "unknown", commands: [] },
-]) {
-	test(`approval check fails closed for ${JSON.stringify(approvals)}`, async () => {
-		const h = setup({ approvals }); await h.run("550");
-		assert.equal(h.calls.filter(({ args }) => args[0] === "switch").length, 0);
-		assert.equal(h.notices.at(-1).level, "error");
-		if (approvals.state === "approval_required") {
-			assert.match(h.notices.at(-1).text, /npm ci/);
-			assert.match(h.notices.at(-1).text, /wt config approvals add/);
-		}
-	});
-}
-
-test("setup failure surfaces hook stderr and recovery without launch", async () => {
-	const h = setup({ switchResult: { code: 1, stdout: "", stderr: "npm ci failed" } });
-	await h.run("550");
-	assert.match(h.notices.at(-1).text, /npm ci failed/);
-	assert.match(h.notices.at(-1).text, /worktree may remain/);
-	assert.equal(h.calls.filter(({ command }) => command === "/usr/bin/osascript").length, 0);
-});
-
-test("unsupported approval inspection never attempts creation", async () => {
-	const calls = [];
-	const result = await ensureWorktree({ exec: async (_command, args) => {
-		calls.push(args); return args[0] === "list" ? { code: 0, stdout: "[]", stderr: "" } : { code: 1, stdout: "", stderr: "unsupported" };
-	} }, "feature/test");
-	assert.equal(result.ok, false); assert.match(result.error, /unsupported/);
-	assert.equal(calls.length, 2);
-});
-
-test("child startup fills the editable editor once without sending a message", async () => {
-	const h = setup(); const texts = [];
-	h.ctx.ui.setEditorText = (text) => texts.push(text);
-	await withDraft("https://github.com/ladislas/mypac/issues/550", async () => {
-		await h.events.get("session_start")({}, h.ctx);
-		assert.equal(process.env.PAC_WORKTREE_DRAFT_ISSUE, undefined);
-		await h.events.get("session_start")({}, h.ctx);
-	});
-	assert.deepEqual(texts, ["/pac-lwot https://github.com/ladislas/mypac/issues/550"]);
-	assert.equal(h.calls.length, 0);
-});
-
-for (const [mode, draft] of [["rpc", "https://github.com/ladislas/mypac/issues/550"], ["tui", "not an issue"], ["tui", undefined]]) {
-	test(`startup does not prefill for ${mode}, ${draft}`, async () => {
-		const h = setup(); h.ctx.mode = mode;
-		h.ctx.ui.setEditorText = () => assert.fail("must not prefill");
-		await withDraft(draft, () => h.events.get("session_start")({}, h.ctx));
-	});
-}
-
-for (const entries of [[], [{ branch: "ladislas/feature/550-old", path: "/old/path" }]]) {
-	test(`new and reused worktrees launch in their exact path (${entries.length})`, { skip: process.platform !== "darwin" }, async () => {
-		const previous = process.env.TERM_PROGRAM;
-		try {
-			process.env.TERM_PROGRAM = "iTerm.app";
-			const h = setup({ entries }); await h.run("550");
-			const call = h.calls.find(({ command }) => command === "/usr/bin/osascript");
-			assert.ok(call);
-			const { buildLaunchCommand } = await import("./launcher.ts");
-			assert.equal(call.args.at(-1), buildLaunchCommand(entries.length ? "/old/path" : "/tmp/my 'worktree", "https://github.com/ladislas/mypac/issues/550"));
-			assert.match(h.notices.at(-1).text, /Opened a new iTerm window/);
-		} finally {
-			if (previous === undefined) delete process.env.TERM_PROGRAM;
-			else process.env.TERM_PROGRAM = previous;
-		}
-	});
-}
-
-test("launch failure retains worktree and reports a one-line recovery command", { skip: process.platform !== "darwin" }, async () => {
-	const previous = process.env.TERM_PROGRAM;
+test("open uses history only from the selected cwd and skips the mode picker for explicit flags", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "pac-open-"));
+	const path = join(directory, "with 'history");
+	const agent = join(directory, "sessions");
+	const old = process.env.PI_CODING_AGENT_SESSION_DIR;
+	process.env.PI_CODING_AGENT_SESSION_DIR = agent;
 	try {
-		process.env.TERM_PROGRAM = "iTerm.app";
-		const h = setup({ launchResult: { code: 1, stdout: "", stderr: "Automation denied" } });
-		await h.run("550");
+		const session = SessionManager.create(path, agent);
+		session.appendMessage({ role: "user", content: "previous", timestamp: 1 });
+		session.appendMessage({ role: "assistant", content: [{ type: "text", text: "answer" }], timestamp: 2 });
+		for (const [input, target, expected, pick] of [["open", path, "resume", true], ["open --continue", path, "continue", false], ["open", join(directory, "elsewhere"), "new", false]]) {
+			const h = setup({ entries: [{ branch: "previous", path: target }] });
+			h.ctx.ui.select = async (title, items) => {
+				if (title === "Open worktree") { assert.match(items[0], /previous/); return items[0]; }
+				assert.equal(pick, true);
+				return "Choose a previous session";
+			};
+			await h.run(input);
+			const automatic = launch(h);
+			assert.equal(automatic ?? h.notices.at(-1).text.split("\n").at(-1), buildLaunchCommand(target, { mode: expected }, !automatic));
+			assert.equal(switches(h).length, 0);
+		}
+	} finally {
+		if (old === undefined) delete process.env.PI_CODING_AGENT_SESSION_DIR;
+		else process.env.PI_CODING_AGENT_SESSION_DIR = old;
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("one-go preserves quoted multiline context and starts new; ordinary launch stays draft-only", async () => {
+	const args = `"\n551\nTwo  spaces; 'quoted' $HOME\n"`;
+	for (const oneGo of [false, true]) {
+		const h = setup({ heads: { [legacy]: tip }, entries: oneGo ? [{ branch: legacy, path: "/old/path" }] : [] });
+		await h.run(oneGo ? args : "551", oneGo ? "pac-lwot-worktree" : "pac-worktree");
+		const command = launch(h) ?? h.notices.at(-1).text;
+		if (oneGo) {
+			const token = /PAC_WORKTREE_SUBMIT=([a-zA-Z0-9+/=]+)/.exec(command)?.[1];
+			assert.equal(Buffer.from(token, "base64").toString(), `/pac-lwot "\n${pr}\nTwo  spaces; 'quoted' $HOME\n"`);
+			assert.doesNotMatch(command, /--continue|--resume|PAC_WORKTREE_DRAFT/);
+		} else {
+			assert.match(command, /PAC_WORKTREE_DRAFT_ISSUE=.*\/pull\/551/);
+			assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT/);
+		}
+	}
+});
+
+test("one-go never dispatches scratch or menu commands", async () => {
+	const h = setup();
+	await h.run("scratch benchmark", "pac-lwot-worktree");
+	assert.equal(h.calls.length, 0);
+	assert.match(h.notices.at(-1).text, /Usage: \/pac-lwot-worktree/);
+});
+
+test("child startup consumes handoff once; reload and missing prompt cannot submit", async () => {
+	const h = setup();
+	const texts = [];
+	h.ctx.ui.setEditorText = (text) => texts.push(text);
+	const start = (reason) => h.events.get("session_start")({ reason }, h.ctx);
+	process.env.PAC_WORKTREE_DRAFT_ISSUE = issue;
+	await start("startup");
+	assert.deepEqual(texts, [`/pac-lwot ${issue}`]);
+	assert.equal(h.sent.length, 0);
+	const prompt = `/pac-lwot ${pr}`;
+	const submit = () => { process.env.PAC_WORKTREE_SUBMIT = Buffer.from(prompt).toString("base64"); };
+	submit(); await start("startup"); await start("startup");
+	submit(); await start("reload");
+	h.pi.getCommands = () => [];
+	submit(); await start("startup");
+	assert.deepEqual(h.sent, [[prompt, { expandPromptTemplates: true }]]);
+	assert.match(h.notices.at(-1).text, /Nothing was submitted/);
+	assert.equal(process.env.PAC_WORKTREE_SUBMIT, undefined);
+});
+
+test("launch failure retains workspace and reports exact single-line recovery", { skip: process.platform !== "darwin" }, async () => {
+	const previous = process.env.TERM_PROGRAM;
+	process.env.TERM_PROGRAM = "iTerm.app";
+	try {
+		const h = setup({ launchError: "Automation denied", entries: [{ branch: legacy, path: "/old/path" }] });
+		await h.run(`branch ${legacy} --resume`);
 		const text = h.notices.at(-1).text;
-		assert.match(text, /Created worktree/);
-		assert.match(text, /Automation denied/);
-		assert.match(text, /Worktree retained/);
-		assert.match(text, /^wt switch ladislas\/feature\/550-a-new-title -x pi$/m);
-		assert.equal(h.calls.filter(({ args }) => args[0] === "switch").length, 1);
+		assert.match(text, /Automation denied[\s\S]*Worktree retained/);
+		assert.equal(text.split("\n").at(-1), buildLaunchCommand("/old/path", { mode: "resume" }, true));
 	} finally {
 		if (previous === undefined) delete process.env.TERM_PROGRAM;
 		else process.env.TERM_PROGRAM = previous;

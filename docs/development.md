@@ -75,7 +75,7 @@ npm         → mypac checkout dependencies
 mypac       → desired-state declaration and thin phase orchestration
 ```
 
-Bootstrap does not run `wt config shell install` or edit shell files. Worktrunk shell integration is optional when invoking raw `wt` commands that must switch the parent shell's directory. It is unnecessary for mypac's `/pac-worktree` extension, which uses `--no-cd` during preparation and `wt switch <branch> -x pi` for manual launch.
+Bootstrap does not run `wt config shell install` or edit shell files. Worktrunk shell integration is optional when invoking raw `wt` commands that must switch the parent shell's directory. It is unnecessary for mypac's `/pac-worktree` extension, which uses `--no-cd` and prints a recovery command for the requested Pi session mode if iTerm launch fails.
 
 Bootstrap can activate newly installed tools only inside its own child process; it cannot prove how a future parent shell will initialize. After setup, test a fresh login shell from an unrelated repository:
 
@@ -142,11 +142,7 @@ Keep `main` clean. Work on a branch named:
 <firstname>/<type>/<topic-more_info>
 ```
 
-For issue-backed work, include the issue number:
-
-```text
-<firstname>/<type>/<issue-number>-<topic-more_info>
-```
+For new issue-backed work in mypac, use `<firstname>/<type>/<issue-number>`. Reuse existing legacy issue branches instead of renaming them; see [`AGENTS.md`](../AGENTS.md#branch-naming).
 
 Commits use gitmoji subjects:
 

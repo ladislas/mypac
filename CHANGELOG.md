@@ -8,7 +8,13 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ## [Unreleased]
 
+### Added
+
+- Open PRs, scratch worktrees, and existing Pi sessions from `/pac-worktree`; use `/pac-lwot-worktree` to submit the existing implementation workflow once in a fresh iTerm session. ([#583](https://github.com/ladislas/mypac/issues/583))
+
 ### Changed
+
+- Use short numeric branch names and repository-isolated Worktrunk paths for new mypac issue worktrees. Reuse existing issue and PR branches without renaming them or updating local commits. ([#583](https://github.com/ladislas/mypac/issues/583))
 
 - Restore `/pac-llat` as a planning workflow that starts requested investigations, returns evidence-backed findings, and can publish explicitly authorized planning notes without starting implementation. ([#579](https://github.com/ladislas/mypac/issues/579))
 

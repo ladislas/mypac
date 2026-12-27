@@ -33,4 +33,21 @@ test("direct issue URLs reject other repositories before Worktrunk mutation", as
 	assert.match(h.notices.at(-1)[0], /Expected ladislas\/mypac.*other\/repo/);
 });
 
+test("bare PR number opens the actual checked-out PR head, not an issue-named branch", async () => {
+	const h = harness((command, args) => {
+		if (command === "gh" && args[0] === "repo") return { stdout: "ladislas/mypac" };
+		if (command === "gh") return { stdout: JSON.stringify({ __typename: "PullRequest", number: 551, title: "PR", url: "https://github.com/ladislas/mypac/pull/551", headRefName: "alice/feature/550-legacy", headRepository: { nameWithOwner: "ladislas/mypac" }, headRefOid: "a".repeat(40) }) };
+		if (command === "wt" && args[0] === "list") return { stdout: JSON.stringify([{ branch: "alice/feature/550-legacy", path: "/old/path" }]) };
+		if (command === "git" && args[0] === "remote") return { stdout: args.length === 1 ? "origin\n" : "https://github.com/ladislas/mypac\n" };
+		if (command === "git" && args[0] === "ls-remote") return { stdout: `${"a".repeat(40)}\trefs/heads/alice/feature/550-legacy\n` };
+		if (command === "git" && args[0] === "rev-parse") return { stdout: "a".repeat(40) };
+		if (command === "git" && args[0] === "check-ref-format") return {};
+		if (command === "git" && args[0] === "for-each-ref") return { stdout: "alice/feature/550-legacy\n" };
+		throw new Error(`Unexpected ${command} ${args.join(" ")}`);
+	});
+	await h.run("551");
+	assert.match(h.notices.at(-1)[0], /Reusing existing worktree for #551: PR[\s\S]*alice\/feature\/550-legacy[\s\S]*\/old\/path/);
+	assert.ok(!h.calls.some(([, args]) => ["switch", "fetch"].includes(args[0])));
+});
+
 export { harness };
