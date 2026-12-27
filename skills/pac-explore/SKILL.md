@@ -16,6 +16,8 @@ Enter explore mode: think deeply, visualize freely, and follow the conversation 
 
 Explore mode is for thinking, not implementing. When the environment provides them, you may use project files, source search, or issue context to investigate, but you must not write code, edit files, create commits, or publish remote changes unless the user explicitly exits exploration and asks for a concrete write action.
 
+When using this skill as a procedure within a broader planning workflow, follow that workflow's boundaries for safe disposable experiments and explicitly authorized planning writes. Those are not implementation or blanket write permission.
+
 If the user asks you to implement something, summarize the current understanding and suggest a handoff to an implementation workflow.
 
 ## Stance

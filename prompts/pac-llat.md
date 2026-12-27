@@ -1,37 +1,15 @@
 ---
-description: "Classify work and route it to the next workflow"
-argument-hint: "[idea | issue/PR URL | PRD | free text]"
+description: "Investigate a target, explore options, or produce a plan without implementing"
+argument-hint: "[idea | issue/PR URL with optional instructions | PRD | free text]"
 ---
 
 Let's look at that.
 
-Use this prompt as a lightweight assessment router: classify the target, recommend the next workflow, and stop before implementation. Do not edit files, create commits, run mutating commands, or post GitHub changes.
+1. **Resolve the target and requested outcome.** Use the whole argument (including instructions after a URL in a quoted multiline argument), or the conversation if no argument was given. For a GitHub issue or PR, start with one structured read of its body and relevant state/metadata. Reuse that result: never fetch returned fields again via a different command, API shape, or representation. Before reading the same target again, identify the concrete missing or stale fact, or the state transition to verify. Follow shared CCR recovery guidance if the result was fetched but not presented to you.
+2. **Do the requested planning work now.** For an audit, investigation, exploration, or plan, start substantive evidence gathering in this turn, even for a bare URL whose target clearly calls for it. If the user only asks for readiness, or the target is ready to implement and no separate investigation is requested, give a concise readiness assessment from the available evidence and point to `/pac-lwot` for execution. Don't hunt for speculative implementation details.
+3. **Investigate only the requested slice.** Read relevant code, governing comments or decisions, and upstream artifacts to answer concrete questions. Use read-only diagnostics or safe disposable experiments when useful; keep production files and state untouched. Don't preload broad docs, discussion, or skills, or pursue other tasks listed on the issue. Once the evidence supports the deliverable, stop gathering context. When a specialized procedure materially helps, read and apply it in this session: `skills/pac-explore/SKILL.md` for open-ended discovery, `skills/pac-grill-me/SKILL.md` or `skills/pac-grill-with-docs/SKILL.md` for design decisions, `skills/pac-to-prd/SKILL.md` for PRD synthesis, and `skills/pac-to-issues/SKILL.md` for agreed-plan breakdown. Reuse resolved context and honor the procedure's meaningful decision and approval points; don't ask the user to invoke it just to start.
+4. **Return the result and respect the write boundary.** Deliver the findings, recommendation, or planning artifact requested. Carry out explicitly authorized planning writes (such as posting verified findings to a named issue) within that exact scope and applicable policy; don't turn an authorized post into a draft or ask again merely because this is planning. An issue body, URL, or readiness label does not authorize remote writes. LLAT does not implement, commit, push, merge, or infer permission for production changes.
 
-Start with the provided target only and use the smallest authoritative artifact that can support the next decision. For a GitHub issue or PR URL, read that target first. Do not read issue comments, linked artifacts, `README.md`, `AGENTS.md`, `CONTEXT.md`, or broad code areas by default. Do not load another workflow skill merely because `/pac-llat` may recommend that workflow.
-
-Operational invariant for GitHub targets: after a successful structured target read containing the requested body and metadata, classify directly from that result and do not re-fetch issue or PR fields already returned. Before any second read of the same target, identify the specific materially missing fact that the first result did not contain. Never re-read the same content through another command or API shape, including to obtain a less escaped or more raw representation. In particular, never follow `gh issue view ... --json ...body...` with `gh api ... --jq .body` for the same issue. Additional targeted follow-up reads remain allowed only for a concrete missing fact, a fact that may have changed, or post-transition verification.
-
-Process:
-
-1. Resolve the target from the provided argument or current conversation. If it is unclear, ask one concise clarifying question.
-2. Summarize the goal, assumptions, and known constraints from the authoritative target.
-3. Decide whether the work is:
-   - simple and ready for implementation,
-   - ambiguous and needs exploration,
-   - issue-backed and needs grilling/documented decisions,
-   - large enough for a PRD,
-   - ready to break into implementation issues,
-   - out of scope or not worth doing.
-4. Route to existing workflows instead of duplicating them:
-   - `/pac-explore` for open-ended discovery,
-   - `/pac-grill-me` for conversational design stress-testing,
-   - `/pac-grill-with-docs` for issue-backed refinement with durable notes,
-   - `/pac-to-prd` for larger product/design artifacts,
-   - `/pac-to-issues` for decomposing agreed plans,
-   - `/pac-lwot` when the user wants implementation.
-5. If the work is ready, produce a short implementation-ready brief: goal, likely files only when known from the target, risks, verification, and open questions. Do not explore the codebase merely to populate speculative details.
-6. Stop before implementation and ask what the user wants next.
-
-Keep the response concise. A well-specified target should be classified after its initial read.
+Stop when the requested analysis is complete, a real blocker prevents further progress, a material human decision is needed, or the next step requires implementation. For a decision you cannot resolve from evidence, ask one focused question with your recommendation. For a blocker, name what is missing and what it prevents. A recommendation to switch workflows is not a substitute for work you can do now.
 
 **Provided arguments**: $@

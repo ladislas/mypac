@@ -1,0 +1,1 @@
+{"number":577,"state":"OPEN","title":"Audit model references against pinned Pi","labels":[],"body":"Compare the model references in runtime/models.txt to the default branch and pinned runtime catalog. Identify stale references and give a next-step plan. No production changes or paid evals for this audit."}

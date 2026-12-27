@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Restore `/pac-llat` as a planning workflow that starts requested investigations, returns evidence-backed findings, and can publish explicitly authorized planning notes without starting implementation. ([#579](https://github.com/ladislas/mypac/issues/579))
+
 - Use GPT-6 Luna for Answer extraction and one Luna `off` profile each for MVP smoke and CCR recovery. Keep mixed suites on Luna `medium`, reserve Sol for demonstrated reasoning gaps, and audit active models on Pi upgrades. ([#577](https://github.com/ladislas/mypac/issues/577))
 
 - Upgrade the five exact Pi development and peer pins to 1.12.0, resolving the semver and minimatch advisories while retaining TypeBox 1.3.27. ([#572](https://github.com/ladislas/mypac/issues/572))

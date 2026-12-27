@@ -186,6 +186,8 @@ test("installed prompts use Pi defaults and explicit argument expansion", async 
 	assert.match(expandPromptTemplate("/pac-lwot issue 329", prompts), /\*\*Provided arguments\*\*: issue 329$/);
 	const issueOnly = expandPromptTemplate("/pac-lwot https://github.com/ladislas/mypac/issues/501", prompts);
 	assert.match(issueOnly, /\*\*Provided arguments\*\*: https:\/\/github\.com\/ladislas\/mypac\/issues\/501$/);
+	const audit = "\nhttps://github.com/ladislas/mypac/issues/579\nAudit the release and report findings here.\n";
+	assert.ok(expandPromptTemplate(`/pac-llat "${audit}"`, prompts).endsWith(`**Provided arguments**: ${audit}`));
 	assert.match(expandPromptTemplate("/pac-deep-read long strategy memo", prompts), /\*\*Provided arguments\*\*: long strategy memo$/);
 	assert.equal(expandPromptTemplate("/pac-lwot issue 329", []), "/pac-lwot issue 329");
 });
