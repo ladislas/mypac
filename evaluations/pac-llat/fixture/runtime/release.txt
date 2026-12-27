@@ -1,0 +1,1 @@
+Pi 1.12.0 requires matching CLI and core minor versions. The stable footer API is available in 1.12.0.

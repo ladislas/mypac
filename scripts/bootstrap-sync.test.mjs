@@ -9,10 +9,11 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -460,8 +461,23 @@ test("sync setup refreshes stale hk hooks and rejects escaped newlines before co
   cpSync(messageCheckSource, join(fixture.root, "scripts", "check-commit-message.sh"));
   const hkVersion = readFileSync(configSource, "utf8").match(/^hk = "([^"]+)"/m)?.[1];
   assert.ok(hkVersion, "hk must be pinned in mise config");
-  const misePath = spawnSync("which", ["mise"], { encoding: "utf8" }).stdout.trim();
-  assert.ok(misePath, "mise must be available to provision the pinned hk");
+  const run = (command, args, options) => {
+    const result = spawnSync(command, args, { encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL", ...options });
+    const failure = result.error?.message ?? result.signal;
+    assert.ok(!failure, `${command} ${args.join(" ")} did not complete: ${failure}\n${result.stderr}\n${result.stdout}`);
+    return result;
+  };
+  // Resolve the installed pin before switching HOME. Never provision tools from the test.
+  const lookup = run("mise", ["which", "--tool", `hk@${hkVersion}`, "hk"], {
+    cwd: join(scriptsDir, ".."),
+    env: { ...process.env, MISE_OFFLINE: "1", MISE_AUTO_INSTALL: "false" },
+  });
+  const hkPath = lookup.stdout.trim();
+  assert.ok(lookup.status === 0 && isAbsolute(hkPath), `Install the pinned hk before running tests: mise install hk@${hkVersion}\n${lookup.stderr}`);
+  const version = run(hkPath, ["--version"]);
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), `hk ${hkVersion}`, `Unexpected hk version at ${hkPath}`);
+  symlinkSync(hkPath, join(fixture.bin, "hk"));
   const gitEnv = {
     ...process.env,
     HOME: fixture.home,
@@ -469,7 +485,7 @@ test("sync setup refreshes stale hk hooks and rejects escaped newlines before co
     GIT_CONFIG_NOSYSTEM: "1",
     PATH: `${fixture.bin}:${process.env.PATH}`,
   };
-  const git = (...args) => spawnSync("git", args, { cwd: fixture.root, env: gitEnv, encoding: "utf8" });
+  const git = (...args) => run("git", args, { cwd: fixture.root, env: gitEnv });
   assert.equal(git("init", "-q", "-b", "test-branch").status, 0);
   assert.equal(git("config", "user.name", "Test").status, 0);
   assert.equal(git("config", "user.email", "test@example.com").status, 0);
@@ -477,16 +493,14 @@ test("sync setup refreshes stale hk hooks and rejects escaped newlines before co
   assert.equal(git("config", "hook.hk-pre-commit.event", "pre-commit").status, 0);
   assert.equal(git("config", "hook.hk-pre-commit.command", "true").status, 0);
   assert.notEqual(git("config", "--get", "hook.hk-commit-msg.event").status, 0);
-  // Fail if the fixture ever falls back to a developer-machine hk on PATH.
-  writeCommand(fixture.bin, "hk", "echo 'unexpected host hk' >&2; exit 99");
-  writeCommand(fixture.bin, "mise", `case "\${1:-}" in
-    env) : ;;
-    run) exec ${JSON.stringify(misePath)} x hk@${hkVersion} -- /bin/bash ${JSON.stringify(join(fixture.root, ".mise", "tasks", "hooks.sh"))} ;;
-    x) shift 2; exec ${JSON.stringify(misePath)} x hk@${hkVersion} -- "$@" ;;
-    *) exit 1 ;;
+  writeCommand(fixture.bin, "mise", `case "$*" in
+    "env -s bash") : ;;
+    "run hooks") exec /bin/bash .mise/tasks/hooks.sh ;;
+    "x -- hk "*) shift 3; exec "$(dirname "$0")/hk" "$@" ;;
+    *) printf 'Unexpected fixture mise command: %s\\n' "$*" >&2; exit 1 ;;
   esac`);
-  const reconcile = () => spawnSync("/bin/bash", [join(fixture.root, ".mise", "tasks", "sync.sh"), "setup"], {
-    cwd: fixture.root, env: gitEnv, encoding: "utf8",
+  const reconcile = () => run("/bin/bash", [join(fixture.root, ".mise", "tasks", "sync.sh"), "setup"], {
+    cwd: fixture.root, env: gitEnv,
   });
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = reconcile();

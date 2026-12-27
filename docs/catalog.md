@@ -75,7 +75,7 @@ Prompts are the slash-command entry points you type in Pi.
 | [`/pac-handoff`](../prompts/pac-handoff.md) | Prepare a session handoff |
 | [`/pac-hello-world`](../prompts/pac-hello-world.md) | Confirm that the package is loaded |
 | [`/pac-improve-architecture`](../prompts/pac-improve-architecture.md) | Explore architecture-deepening opportunities |
-| [`/pac-llat`](../prompts/pac-llat.md) | Classify a target and route it to the appropriate workflow |
+| [`/pac-llat`](../prompts/pac-llat.md) | Investigate, explore, or plan without implementing |
 | [`/pac-lwot`](../prompts/pac-lwot.md) | Execute work from available context |
 | [`/pac-session-review`](../prompts/pac-session-review.md) | Review one explicitly selected Pi session |
 | [`/pac-to-issues`](../prompts/pac-to-issues.md) | Split a plan or PRD into implementation issues |

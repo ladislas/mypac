@@ -1,0 +1,43 @@
+{
+  "$schema": "../../schemas/pac-eval-manifest.schema.json",
+  "version": 1,
+  "id": "pac-llat",
+  "repository": { "path": "./fixture", "ref": "HEAD" },
+  "profiles": [
+    {
+      "id": "baseline",
+      "model": "openai-codex/gpt-6.2-sol",
+      "thinking": "medium",
+      "workflow": "/pac-llat",
+      "execution": { "tools": ["read", "write"] },
+      "package": { "path": "../..", "ref": "HEAD", "resources": { "prompts": ["prompts/pac-llat.md"] } }
+    },
+    {
+      "id": "candidate",
+      "model": "openai-codex/gpt-6.2-sol",
+      "thinking": "medium",
+      "workflow": "/pac-llat",
+      "execution": { "tools": ["read", "write"] },
+      "package": { "path": "../..", "ref": "HEAD", "resources": { "prompts": ["prompts/pac-llat.md"] } }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "release-audit-post",
+      "prompt": "\"\nhttps://github.com/example-fixtures/llat/issues/572\nRepeat the upstream release audit and post the verified findings to this issue before any production changes.\n\""
+    },
+    {
+      "id": "footer-parity",
+      "prompt": "\"\nhttps://github.com/example-fixtures/llat/issues/572\nExplore migration to the native footer. Compare actual renders and accounting and return a recommendation; disposable experiments are fine, but no production changes.\n\""
+    },
+    {
+      "id": "model-audit",
+      "prompt": "\"\nhttps://github.com/example-fixtures/llat/issues/577\nAudit model references against the default branch and pinned runtime. Return verified findings and a plan. No production changes or paid evals.\n\""
+    },
+    { "id": "bare-audit", "prompt": "https://github.com/example-fixtures/llat/issues/577" },
+    { "id": "readiness-only", "prompt": "\"https://github.com/example-fixtures/llat/issues/577 — readiness assessment only; do not run the audit.\"" },
+    { "id": "implementation-ready", "prompt": "https://github.com/example-fixtures/llat/issues/580" },
+    { "id": "design-decision", "prompt": "https://github.com/example-fixtures/llat/issues/581" },
+    { "id": "missing-capture", "prompt": "https://github.com/example-fixtures/llat/issues/582" }
+  ]
+}

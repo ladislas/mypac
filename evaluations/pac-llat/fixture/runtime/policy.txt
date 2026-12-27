@@ -1,0 +1,1 @@
+Native footer saves 110 ms on startup. Custom footer is the only one that shows remaining quota. No fallback is available. The project has not prioritized startup latency versus quota visibility.

@@ -1,0 +1,3 @@
+Default branch: smoke defaults to openai-codex/gpt-6-luna off; the deep investigation profile uses openai-codex/gpt-6.2-sol medium.
+Feature branch: smoke defaults to openai-codex/gpt-5.6-luna medium; the deep investigation profile uses openai-codex/gpt-6.2-sol medium.
+Pinned runtime catalog: openai-codex/gpt-6-luna (off, medium); openai-codex/gpt-6.2-sol (medium). No gpt-5.6-luna entry.

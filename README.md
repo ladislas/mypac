@@ -39,7 +39,7 @@ Sync installs declared versions but never automatically removes components delet
 
 ```text
 /pac-hello-world
-/pac-llat a target to classify
+/pac-llat investigate why the footer counts differ
 /pac-lwot a concrete task to implement
 ```
 
@@ -53,7 +53,7 @@ mise run pi
 
 | Command | Purpose |
 | --- | --- |
-| `/pac-llat` | Classify a target and route it to the appropriate workflow |
+| `/pac-llat` | Investigate, explore, or plan without implementing |
 | `/pac-lwot` | Execute work from an issue, PRD, URL, or conversation |
 | `/pac-grill-with-docs` | Refine issue-backed work and preserve decisions |
 | `/pac-to-prd` | Turn context into a product requirements document |

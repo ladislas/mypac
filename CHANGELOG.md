@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Restore `/pac-llat` as a planning workflow that starts requested investigations, returns evidence-backed findings, and can publish explicitly authorized planning notes without starting implementation. ([#579](https://github.com/ladislas/mypac/issues/579))
+
 - Use GPT-6 Luna for Answer extraction and one Luna `off` profile each for MVP smoke and CCR recovery. Keep mixed suites on Luna `medium`, reserve Sol for demonstrated reasoning gaps, and audit active models on Pi upgrades. ([#577](https://github.com/ladislas/mypac/issues/577))
 
 - Upgrade the five exact Pi development and peer pins to 1.12.0, resolving the semver and minimatch advisories while retaining TypeBox 1.3.27. ([#572](https://github.com/ladislas/mypac/issues/572))
@@ -31,6 +33,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Keep hook reconciliation tests from downloading `hk`: reuse the installed mise pin, with time limits and install guidance when it is missing.
 - Clear stale provider quotas on model changes and ignore out-of-order refreshes or responses from a closed footer, without changing the custom footer layout. ([#575](https://github.com/ladislas/mypac/issues/575))
 - Keep literal leading `@` in `/context` skill-read tracking so reading a different file no longer marks the similarly named skill as loaded. ([#572](https://github.com/ladislas/mypac/issues/572))
 - Count persisted Pi cache-warming usage once in the footer and session breakdown, attributing it to the model that incurred it without treating it as conversation context. ([#566](https://github.com/ladislas/mypac/issues/566))

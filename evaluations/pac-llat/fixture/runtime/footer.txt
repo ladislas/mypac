@@ -1,0 +1,4 @@
+Render, custom: [Sol] 78% quota | 34k context
+Render, native: Sol | 34k context (quota omitted)
+Same cached session: custom counts 12,480 input tokens; native counts 24,768.
+Expected count from persisted usage: 12,480.

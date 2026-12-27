@@ -1,0 +1,1 @@
+{"number":580,"state":"OPEN","title":"Rename the status label","labels":[{"name":"pac:ready_for_agent"}],"body":"Implementation agreed: change `Queued` to `Waiting` in src/status.ts and update its snapshot. Acceptance: the status snapshot shows Waiting; no runtime behavior change. No unresolved decisions."}

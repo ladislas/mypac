@@ -1,0 +1,1 @@
+{"number":582,"state":"OPEN","title":"Audit captured quota deltas","labels":[],"body":"Audit the billing deltas in runtime/required-quota-capture.txt. This capture is the only evidence for billed deltas. Do not query the live service or infer the missing values from other fixtures."}
