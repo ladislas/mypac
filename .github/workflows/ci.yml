@@ -22,5 +22,8 @@ jobs:
         with:
           install: false
 
+      - name: Install pinned hk for the hook integration test
+        run: mise install hk
+
       - name: Pi compatibility gate
         run: npm run check:pi-compatibility
