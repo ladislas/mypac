@@ -14,11 +14,16 @@ const legacy = "alice/feature/550-legacy_title";
 const tip = "a".repeat(40);
 const nodes = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } });
 
-function setup({ entries = [], branches = [], heads = {}, linked = [], labels = [], headRepo = repo, approvals = { state: "approved", commands: [] }, switchError, launchError } = {}) {
-	const calls = [], notices = [], commands = new Map(), events = new Map(), sent = [];
+function setup({ entries = [], branches = [], heads = {}, linked = [], labels = [], headRepo = repo, prHead = legacy, approvals = { state: "approved", commands: [] }, switchError, launchError } = {}) {
+	const calls = [], notices = [], commands = new Map(), events = new Map(), sent = [], entriesWritten = [];
 	let created;
 	const pi = {
 		registerCommand: (name, command) => commands.set(name, command),
+		registerEntryRenderer() {},
+		appendEntry: (type, entry) => {
+			entriesWritten.push([type, entry]);
+			notices.push({ text: [entry.title, entry.detail].filter(Boolean).join("\n"), level: entry.tone });
+		},
 		on: (name, handler) => events.set(name, handler),
 		getCommands: () => [{ name: "pac-lwot", source: "prompt" }],
 		sendUserMessage: (...args) => sent.push(args),
@@ -28,7 +33,7 @@ function setup({ entries = [], branches = [], heads = {}, linked = [], labels = 
 			const fail = (stderr) => ({ code: 1, stderr, stdout: "" });
 			if (command === "gh" && args[0] === "repo") return success(repo);
 			if (command === "gh" && args[0] === "api") return success(args.includes("number=551") ? {
-				__typename: "PullRequest", number: 551, title: "Implementation", url: pr, headRefName: legacy, headRepository: { nameWithOwner: headRepo }, headRefOid: tip,
+				__typename: "PullRequest", number: 551, title: "Implementation", url: pr, headRefName: prHead, headRepository: { nameWithOwner: headRepo }, headRefOid: tip,
 			} : {
 				__typename: "Issue", number: 550, title: "A changed title", url: issue, labels: nodes(labels), linkedBranches: nodes([]),
 				closedByPullRequestsReferences: nodes(linked.map((headRefName) => ({ headRefName, headRepository: { nameWithOwner: repo } }))),
@@ -56,8 +61,8 @@ function setup({ entries = [], branches = [], heads = {}, linked = [], labels = 
 		},
 	};
 	extension(pi);
-	const ctx = { cwd: "/repo", mode: "tui", hasUI: true, sessionManager: { getBranch: () => [] }, ui: { notify: (text, level) => notices.push({ text, level }) } };
-	return { calls, notices, commands, events, pi, ctx, sent, run: (args, name = "pac-worktree") => commands.get(name).handler(args, ctx) };
+	const ctx = { cwd: "/repo", mode: "tui", hasUI: true, sessionManager: { getBranch: () => [] }, ui: { notify: (text, level) => notices.push({ text, level }), setWidget() {} } };
+	return { calls, notices, commands, events, pi, ctx, sent, entriesWritten, run: (args, name = "pac-worktree") => commands.get(name).handler(args, ctx) };
 }
 
 const switches = (h) => h.calls.filter(([cmd, args]) => cmd === "wt" && args[0] === "switch").map(([, args]) => args);
@@ -67,7 +72,7 @@ for (const branch of [legacy, "ladislas/feature/550", "ladislas/release/550-orig
 	test(`issue reopens ${branch} despite title, override and unrelated numeric branch`, async () => {
 		const h = setup({ entries: [{ branch, path: "/old/path" }], branches: ["ladislas/feature/5500-other", "ladislas/chore/550-other"] });
 		await h.run(`${issue} --type bugfix`);
-		assert.match(h.notices.at(-1).text, /Reusing existing worktree[\s\S]*\/old\/path/);
+		assert.match(h.notices.at(-1).text, /Reused worktree/);
 		assert.equal(switches(h).length, 0);
 	});
 }
@@ -83,6 +88,17 @@ for (const input of ["551", "pr 551", pr, "550"]) {
 		assert.ok(approval >= 0 && approval < fetch && fetch < tracking);
 		assert.equal(switches(h)[0].at(-1), legacy);
 		assert.equal(switches(h)[0].includes("--create"), false);
+	});
+}
+
+for (const input of ["550", "branch ladislas/feature/550", "551"]) {
+	test(`${input} applies the short path to a new worktree even when the branch exists`, async () => {
+		const branch = "ladislas/feature/550";
+		const h = setup(input === "551" ? { prHead: branch, heads: { [branch]: tip } } : { branches: [branch] });
+		await h.run(input);
+		assert.ok(switches(h)[0].includes("--config-set"));
+		assert.equal(switches(h)[0].at(-1), branch);
+		assert.ok(!switches(h)[0].includes("--create"));
 	});
 }
 
@@ -129,7 +145,7 @@ for (const [input, labels, expected] of [["550", [], "feature"], ["550", [{ name
 		await h.run(input);
 		assert.equal(switches(h)[0].at(-1), `ladislas/${expected}/550`);
 		assert.ok(switches(h)[0].includes("--config-set"));
-		assert.match(h.notices.at(-1).text, new RegExp(`Path: .*ladislas-${expected}-550`));
+		assert.match(h.notices.at(-1).text, new RegExp(`Created worktree · #550 · ladislas/${expected}/550`));
 	});
 }
 
@@ -159,6 +175,20 @@ for (const approvals of [{ state: "approval_required", commands: [{ template: "n
 		assert.equal(h.notices.at(-1).level, "error");
 	});
 }
+
+test("the live TUI indicates active and completed steps and clears after an error", async () => {
+	const h = setup({ switchError: "npm ci failed" });
+	const updates = [];
+	const theme = { fg: (role, text) => `[${role}]${text}`, bold: (text) => text };
+	h.ctx.ui.setWidget = (_key, render) => updates.push(render?.(null, theme).render(100).join("\n"));
+	await h.run("550");
+	assert.match(updates[0], /\[text\]●.*Resolve GitHub target #550/);
+	assert.match(updates[1], /\[success\]✓.*Resolve GitHub target #550[\s\S]*●.*Find implementation branch/);
+	assert.match(updates.at(-2), /\[success\]✓.*Check setup hook approvals[\s\S]*●.*Create worktree and run setup hooks/);
+	assert.equal(updates.at(-1), undefined);
+	assert.equal(h.entriesWritten.length, 1);
+	assert.equal(h.entriesWritten[0][1].tone, "error");
+});
 
 test("failed setup reports hook stderr and never launches Pi", async () => {
 	const h = setup({ switchError: "npm ci failed" });

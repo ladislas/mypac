@@ -16,7 +16,7 @@ Open parallel Pi workspaces in new iTerm windows. Worktrunk owns worktrees and s
 | `/pac-worktree open` | Existing Worktrunk workspace, selected by branch, path and status |
 | `/pac-worktree list` or `status` | Read-only Worktrunk summary |
 
-New issue workspaces use `ladislas/<type>/<issue-number>`. Scratch names use `ladislas/feature/scratch-<name>`; omit the name to generate one. Scratch requires an authoritative default on `origin` (or the sole configured remote) and refuses an already-used name. Worktrunk creates new issue and scratch paths under `<primary-repo-path>.worktrees/`, with basenames like `ladislas-feature-577`. Existing worktrees keep their actual paths.
+New issue workspaces use `ladislas/<type>/<issue-number>`. Scratch names use `ladislas/feature/scratch-<name>`; omit the name to generate one. Scratch requires an authoritative default on `origin` (or the sole configured remote) and refuses an already-used name. Worktrunk creates paths for short-format issue branches and scratch branches under `<primary-repo-path>.worktrees/`, with basenames like `ladislas-feature-577`. This includes new checkouts of existing local or published short-format branches. Existing worktrees keep their actual paths and legacy branch names keep the configured Worktrunk layout.
 
 Issue numbers match exact numeric or legacy `-topic`/`_topic` branch names and explicit GitHub branch or PR associations, not titles. If several branches match, select one with `branch <name>` or use the PR directly. Same-repository PRs use their exact head ref; a remote-only head is fetched and checked out as a tracking branch. Fork PRs aren't supported. Existing local branches are never reset, merged, rebased or fast-forwarded by the launcher; it reports differences from published heads instead.
 
@@ -43,6 +43,8 @@ This authorizes the submitted `/pac-lwot` workflow under its existing scope and 
 
 Use authenticated `gh` for GitHub targets, Worktrunk for worktree and hook management, and Pi on your shell's `PATH`. Before creating a worktree the extension checks Worktrunk's hook approval state. If approval is required, review with `wt config approvals list`, approve explicitly with `wt config approvals add`, then retry. Setup hooks run normally; the extension never passes `--yes`.
 
-Automatic launch needs macOS and iTerm. If launch fails or is unsupported, the notification includes a single shell-safe command to start Pi in the retained worktree with the requested session mode or handoff.
+Launch progress appears above the editor. Each result gets its own transcript entry, without entering model context. Results restore with saved Pi sessions; Pi 1.12.0 does not save a session that has never had a conversation.
+
+Automatic launch needs macOS and iTerm. If launch fails or is unsupported, the result includes a single shell-safe command to start Pi in the retained worktree with the requested session mode or handoff.
 
 For maintainers, run the focused tests with `node --experimental-strip-types --test extensions/pac-worktree/*.test.mjs`. The Worktrunk fixture requires `wt` 0.75.0; on macOS, set `PAC_WORKTREE_TEST_ITERM=1` for the runtime tests to exercise actual iTerm launches with an offline fixture model instead of a terminal harness.

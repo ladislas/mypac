@@ -9,6 +9,8 @@ function harness(respond, ui = {}) {
 	const events = new Map();
 	const pi = {
 		registerCommand: (name, command) => commands.set(name, command),
+		registerEntryRenderer() {},
+		appendEntry: (_type, data) => notices.push([[data.title, data.detail].filter(Boolean).join("\n"), data.tone]),
 		on: (name, handler) => events.set(name, handler),
 		async exec(command, args, options) {
 			calls.push([command, args, options]);
@@ -18,7 +20,7 @@ function harness(respond, ui = {}) {
 	extension(pi);
 	return { commands, calls, notices, events, run: (args) => commands.get("pac-worktree").handler(args, {
 		cwd: "/repo", hasUI: true, mode: "tui",
-		ui: { notify: (text, level) => notices.push([text, level]), ...ui },
+		ui: { notify: (text, level) => notices.push([text, level]), setWidget() {}, ...ui },
 	}) };
 }
 
@@ -46,7 +48,7 @@ test("bare PR number opens the actual checked-out PR head, not an issue-named br
 		throw new Error(`Unexpected ${command} ${args.join(" ")}`);
 	});
 	await h.run("551");
-	assert.match(h.notices.at(-1)[0], /Reusing existing worktree for #551: PR[\s\S]*alice\/feature\/550-legacy[\s\S]*\/old\/path/);
+	assert.match(h.notices.at(-1)[0], /Reused worktree · #551 · alice\/feature\/550-legacy/);
 	assert.ok(!h.calls.some(([, args]) => ["switch", "fetch"].includes(args[0])));
 });
 

@@ -34,9 +34,10 @@ export async function fetchHead(run: Run, remote: string, branch: string) {
 
 export async function prepareWorkspace(run: Run, branch: string, options: {
 	fresh?: boolean;
-	short?: boolean;
+	progress?: (label: string) => void;
 	beforeSwitch?: () => Promise<{ base?: string; tracked?: boolean }>;
 } = {}) {
+	options.progress?.("Check branch and worktrees");
 	await checkBranch(run, branch);
 	const matches = (await listWorktrees(run)).filter((entry) => entry.branch === branch);
 	if (matches.length > 1) throw new Error(`Multiple worktrees already use ${branch}. Use /pac-worktree open to choose by path.`);
@@ -48,19 +49,23 @@ export async function prepareWorkspace(run: Run, branch: string, options: {
 	}
 	const local = (await localBranches(run)).has(branch);
 	if (local && options.fresh) throw new Error(`Scratch branch ${branch} already exists. Use /pac-worktree branch ${branch} to reopen it.`);
+	options.progress?.("Check setup hook approvals");
 	await checkApprovals(run);
+	if (!local && options.beforeSwitch) options.progress?.(options.fresh ? "Fetch latest default branch" : "Fetch and track published branch");
 	const setup = !local ? await options.beforeSwitch?.() : undefined;
 	const create = !local && !setup?.tracked;
+	const short = options.fresh || /^[a-z0-9_-]+\/(?:feature|bugfix|release)\/[1-9]\d*$/i.test(branch);
+	options.progress?.("Create worktree and run setup hooks");
 	try {
 		const switched = JSON.parse(await run("wt", ["switch", "--no-cd", "--format=json",
-			...(options.short && create ? ["--config-set", shortPath] : []),
+			...(short ? ["--config-set", shortPath] : []),
 			...(create ? ["--create"] : []), ...(setup?.base ? ["--base", setup.base] : []), branch], 120_000)) as { action: string; branch: string; path: string; created_branch?: boolean };
 		const entry = findWorktreeByBranch(await listWorktrees(run), branch);
 		if (switched.branch !== branch || !entry?.path || !isAbsolute(entry.path) || switched.path !== entry.path) {
 			throw new Error("Worktrunk did not report the same branch and path after switching.");
 		}
 		if (options.fresh && !switched.created_branch) throw new Error("Worktrunk did not create a fresh scratch branch.");
-		if (options.short && switched.created_branch && basename(entry.path) !== branch.replaceAll("/", "-")) throw new Error("Worktrunk did not use the requested short path.");
+		if (short && switched.action === "created" && basename(entry.path) !== branch.replaceAll("/", "-")) throw new Error("Worktrunk did not use the requested short path.");
 		return { created: switched.action === "created", path: entry.path };
 	} catch (error) {
 		throw new Error(`Could not prepare Worktrunk worktree for ${branch}. A worktree may remain; inspect wt list and retry /pac-worktree branch ${branch}.\n${error instanceof Error ? error.message : String(error)}`);
