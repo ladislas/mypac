@@ -10,28 +10,23 @@ metadata:
 
 # Pragmatic TDD
 
-Use this skill for behavior-changing implementation: new features, bug fixes, and changes where regression coverage matters. Do not add ceremony for trivial edits, docs-only changes, wording-only prompt or skill edits, mechanical renames, config-only changes, exploratory spikes, or work already fully covered by existing checks.
+## Choose verification first
 
-## Core rule
+Verify every change. Name the observable outcome and the smallest check that could expose a mistake. Choose by risk, not by whether the diff includes a test:
 
-Work in small vertical slices:
+- Run existing coverage when it already exercises the changed path and would catch the failure.
+- Use a one-off probe for a transient question, such as whether a removal is complete. Record what you tried and observed.
+- Add permanent coverage for a lasting gap. Before adding or retaining a test, ask: What behavior do we own beyond this issue? What plausible regression would this catch that other checks miss? Is that protection worth the setup, runtime and upkeep? When behavior changes, update or retire obsolete expectations without losing still-required guarantees.
 
-```text
-RED:   Add one focused test for one observable behavior and watch it fail.
-GREEN: Add the smallest implementation that makes that test pass.
-REFACTOR: Clean up only after tests are green, then run checks again.
-```
+See [tests.md](tests.md) for borderline cases. If a check fails unexpectedly, investigate rather than weakening the expectation. Report any verification gap.
 
-Do not write all tests first and all implementation later. That horizontal slice usually tests imagined structure instead of learned behavior.
+## Work in vertical slices
 
-## Before coding
+For new behavior or a reproducible bug that warrants new coverage, default to red-green-refactor. Start with the smallest path through the real interface:
 
-- State the public behavior you are about to change.
-- Identify the public interface or command that should prove the behavior.
-- Pick the first tracer-bullet test: the smallest end-to-end path that exercises the real seam.
-- State any skipped-test rationale up front if TDD is not appropriate.
-
-For larger or ambiguous work, confirm the plan with the user before implementation.
+1. **Red:** Write one focused test. Watch it fail for the expected reason when practical.
+2. **Green:** Make the smallest change that passes it.
+3. **Refactor:** Clean up within the proven behavior and rerun relevant checks before the next slice.
 
 ## Test shape
 
@@ -49,29 +44,10 @@ Load deeper notes when relevant:
 - [deep-modules.md](deep-modules.md) — shaping testable modules with small interfaces and deep implementations
 - [interface-design.md](interface-design.md) — designing public seams that are easy to exercise
 
-## Cycle checklist
-
-For each slice:
-
-- [ ] The test describes observable behavior, not implementation mechanics.
-- [ ] The test uses a public interface unless a tactical internal seam is justified.
-- [ ] The test fails for the expected reason before implementation when practical.
-- [ ] The implementation is the smallest useful change for this behavior.
-- [ ] All relevant tests pass before refactoring.
-- [ ] Any refactor stays inside the proven behavior.
-
 ## Bug-fix handoff from `pac-diagnose`
 
-Keep diagnosis separate. Use `pac-diagnose` to isolate the bug and find a reliable repro. Then use this skill to turn the repro into a failing regression test, implement the fix, and refactor only after the regression passes.
+Use `pac-diagnose` to isolate the bug and find a reliable reproduction. Apply the same selection rule: an existing failing test can supply red. Otherwise turn the repro into a regression test when it adds durable protection, or replay the probe before and after the fix.
 
 ## Commit and report
 
-Commit meaningful completed green/refactor slices, not every tiny red-green step.
-
-When reporting back, include:
-
-- tests added or updated,
-- checks run,
-- behaviors covered,
-- skipped-test rationale when no tests were added,
-- the next slice if work remains incomplete.
+Commit coherent verified slices, not individual red-green steps. Report the behavior checked, evidence and results, why the chosen coverage suffices, and any remaining work.

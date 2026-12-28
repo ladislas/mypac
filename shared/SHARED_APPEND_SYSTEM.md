@@ -54,11 +54,12 @@ The test: Every changed line should trace directly to the user's request.
 
 **Define success criteria. Loop until verified.**
 
-Transform tasks into verifiable goals:
+Verify every change. Choose proportionate evidence for the outcome:
 
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
+- "Refactor X" → "Run existing behavior checks before and after"
+- "Remove a command" → "Probe the built app for stale registrations; keep testing discovery"
+- "Add validation" → "For a new rejection rule, write a failing invalid-input test, make it pass, then refactor"
+- "Fix the bug" → "Reproduce it, isolate the cause and verify the fix. Replay the probe, reuse a failing test or add one for a lasting coverage gap"
 
 For multi-step tasks, state a brief plan:
 

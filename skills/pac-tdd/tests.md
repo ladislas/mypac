@@ -29,6 +29,15 @@ BAD: "create user calls userRepository.insert once"
   assert internal collaborator calls instead of observable behavior
 ```
 
+## Keep the contract, not the history
+
+- **Feature removal:** Probe the packed app once for retired commands and shortcuts. Keep package discovery coverage. Reserve a name permanently only if that is a continuing promise. A guest being unable to read private records is a lasting negative guarantee: test the denial.
+- **Dependency behavior:** Leave parser grammar to the library. Test how our importer handles a malformed record, including whether it leaves partial writes.
+- **Duplicated configuration:** Copying the current plugin list into a fixture makes every edit happen twice. Exercise discovery against the manifest; check specific required plugins independently when consumers rely on them.
+- **Implementation mirror:** Repeating the production sorting algorithm can reproduce its bug. Give the public query tied inputs and assert the promised order.
+- **Incidental prose:** Rewording guidance calls for a scenario walkthrough, not a phrase match. Check a required placeholder through actual interpolation. A walkthrough alone does not demonstrate agent compliance.
+- **Artificial red:** If the repro already passes, check the inputs and environment. Do not break working code or assert a temporary value to manufacture failure. If a distinct risk still warrants coverage, explain what the passing test protects.
+
 ## Tactical internal tests
 
 Internal unit tests are allowed when behavior-level coverage is impractical or would be dishonest. Use them for dense pure logic, legacy seams, or failure cases that cannot be reached through the public surface without brittle setup. State the rationale, and keep the public behavior test as the preferred target when the seam improves.
