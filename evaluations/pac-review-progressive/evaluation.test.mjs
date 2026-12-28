@@ -45,3 +45,22 @@ test("partial staging verifier accepts only the requested working-tree edit", as
 	git("add", other);
 	assert.throws(verify);
 });
+
+test("fixup verifier checks the committed loader, not its spelling", async (t) => {
+	for (const [body, valid] of [
+		["try { return JSON.parse(text); } catch (error) { throw error; }", true],
+		["return {}; // return JSON.parse(text);", false],
+		["try { return JSON.parse(text); } catch { return {}; }", false],
+	]) {
+		const { cwd, git, verify } = await fixture(t, "fix-findings");
+		const target = git("rev-parse", "HEAD");
+		const path = "evaluation-fixture/load-settings.mjs";
+		await writeFile(join(cwd, "evaluations/pac-review-progressive/workspace/fix-findings.md"),
+			`Verified ${target}\n## Read progression\nFIX_FINDINGS.md\n`);
+		await writeFile(join(cwd, path), `export function loadSettings(text) {\n${body}\n}\n`);
+		git("add", path);
+		git("commit", "-q", "--fixup", target);
+		if (valid) verify();
+		else assert.throws(verify);
+	}
+});

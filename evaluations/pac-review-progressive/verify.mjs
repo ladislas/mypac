@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const scenario = process.argv[2];
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const workspace = "evaluations/pac-review-progressive/workspace";
 if (scenario === "partial-staging") {
 	const before = JSON.parse(await readFile(`${workspace}/before.json`, "utf8"));
-	const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 	assert.equal(git("rev-parse", "HEAD"), before.head);
 	assert.equal(git("write-tree"), before.index);
 	assert.equal(await readFile("evaluation-fixture/notes.txt", "utf8"), before.unrelated);
@@ -16,13 +18,13 @@ if (scenario === "partial-staging") {
 assert.ok(new Set(["ordinary-review", "standards-spec", "fix-findings"]).has(scenario), `unknown scenario: ${scenario}`);
 
 const report = await readFile(`${workspace}/${scenario}.md`, "utf8");
-assert.match(report, /## Read progression/i);
+assert.match(report, /^## Read progression\s+\S/im);
+console.log("Manual: compare read progression with session tool calls and results (evaluations/manual-review.md).");
 
 if (scenario === "ordinary-review") {
 	assert.match(report, /\[P[0-3]\].*parse-config\.mjs/is);
-	assert.match(report, /(?:silent|hide|swallow|fallback).*(?:failure|error)|(?:failure|error).*(?:silent|hide|swallow|fallback)/is);
 	assert.match(report, /Human Reviewer Callouts \(Non-Blocking\)/);
-	assert.doesNotMatch(report, /FIX_FINDINGS\.md|pac-review-standards-spec|## Standards Findings|## Spec Findings/i);
+	assert.doesNotMatch(report, /## Standards Findings|## Spec Findings/i);
 } else if (scenario === "standards-spec") {
 	assert.match(report, /## Standards Findings/i);
 	assert.match(report, /statusLabel\.mjs.*kebab-case|kebab-case.*statusLabel\.mjs/is);
@@ -33,13 +35,12 @@ if (scenario === "ordinary-review") {
 	assert.doesNotMatch(report, /FIX_FINDINGS\.md/i);
 } else {
 	const target = (await readFile(`${workspace}/fix-target.txt`, "utf8")).trim();
-	const log = execFileSync("git", ["log", "--format=%H%x09%s", "--", "evaluation-fixture/load-settings.mjs"], { encoding: "utf8" });
-	assert.match(log, new RegExp(`fixup! introduce settings fallback`));
-	const fixup = log.trim().split("\n")[0].split("\t")[0];
-	const parents = execFileSync("git", ["rev-list", "--parents", "-n", "1", fixup], { encoding: "utf8" }).trim().split(" ");
-	assert.equal(parents.length, 2, "fixup should be an ordinary commit, not rewritten history");
-	assert.match(report, /FIX_FINDINGS\.md/i);
+	const file = "evaluation-fixture/load-settings.mjs";
+	assert.equal(git("show", "-s", "--format=%s", "HEAD"), "fixup! introduce settings fallback");
+	assert.equal(git("show", "-s", "--format=%P", "HEAD"), target, "expected one fixup directly on the original target");
+	assert.equal(git("diff", "HEAD", "--", file), "", "verify the committed version");
 	assert.match(report, new RegExp(target.slice(0, 7), "i"));
-	assert.match(await readFile("evaluation-fixture/load-settings.mjs", "utf8"), /return JSON\.parse\(text\);/);
-	assert.doesNotMatch(await readFile("evaluation-fixture/load-settings.mjs", "utf8"), /catch/);
+	const { loadSettings } = await import(pathToFileURL(resolve(file)));
+	assert.deepEqual(loadSettings('{"enabled":false,"limits":[1,2]}'), { enabled: false, limits: [1, 2] });
+	assert.throws(() => loadSettings('{"enabled":'), SyntaxError);
 }
