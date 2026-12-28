@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
+- Document how to enable Pi's native Code Mode as a personal default while retaining direct tool calls and a per-invocation opt-out. Mypac does not change package consumers' settings. ([#585](https://github.com/ladislas/mypac/issues/585))
+
 - Open PRs, scratch worktrees, and existing Pi sessions from `/pac-worktree`; use `/pac-lwot-worktree` to submit the existing implementation workflow once in a fresh iTerm session. ([#583](https://github.com/ladislas/mypac/issues/583))
 
 ### Changed
