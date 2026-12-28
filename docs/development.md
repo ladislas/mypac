@@ -63,7 +63,9 @@ To enable native Code Mode in Pi 1.12.0 alongside direct tool calls, merge these
 
 If you already set `defaultTools`, keep your other entries and ensure `+codemode` is applied instead of `-codemode`. Keep any other keys under `codemode`. This is a personal preference; mypac does not apply it for you.
 
-Run `pi --tools -codemode` to opt out for one invocation. A trusted project's `.pi/settings.json` can modify the inherited tool selection with `+`/`-` entries or replace it with a list of tool names. When Pi resumes a saved conversation, it uses the current tool configuration for the session's working directory and the invocation's CLI overrides, not the tool selection from the saved conversation.
+Run `pi --tools -codemode` to opt out for one invocation. A trusted project's `.pi/settings.json` can modify the startup tool selection with `+`/`-` entries or replace it with a list of tool names.
+
+When resuming with the default tool selection, Pi restores the tools recorded on the saved conversation's branch. If the branch has no system messages, Pi keeps the current startup selection instead. Changing `defaultTools` does not replace a recorded selection: use `--tools +codemode` or `--tools -codemode` when launching the resumed session to modify it, or pass plain tool names to `--tools` to replace it.
 
 ## Tooling
 
