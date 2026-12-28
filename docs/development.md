@@ -94,6 +94,15 @@ mise run chatgpt-skills:export     # build and reference-validate upload-ready s
 npm run check:pi-compatibility     # verify pinned Pi versions, types, and behavior
 ```
 
+From the checkout root, preview an [evaluation](evaluations.md) or show workflow setup help without running Pi or writing to GitHub:
+
+```sh
+npm run eval -- evaluations/mvp-smoke/manifest.json --dry-run
+node scripts/pac-setup-workflows.ts --help
+```
+
+These tools are not installed as npm binaries. In Pi, use `/pac-setup-workflows` for workflow setup.
+
 Global desired state lives in [`.mise/global-environment`](../.mise/global-environment). To upgrade a managed tool, change only its exact specification there, then run `mise run --skip-tools sync` and the repository tests. The Node declaration owns the Node artifact and its bundled npm; npm has no separate desired-state pin. Final verification checks that npm resolves from the same mise-managed Node installation without hard-coding a second npm version. Removing a declaration stops future reconciliation but does not uninstall an existing global component.
 
 Ownership remains deliberately narrow:

@@ -6,10 +6,6 @@
   "keywords": [
     "pi-package"
   ],
-  "bin": {
-    "pac-eval": "./scripts/pac-eval.ts",
-    "pac-setup-workflows": "./scripts/pac-setup-workflows.ts"
-  },
   "scripts": {
     "eval": "node --experimental-strip-types scripts/pac-eval.ts",
     "export:chatgpt-skills": "node --experimental-strip-types scripts/export-chatgpt-skills.ts",
