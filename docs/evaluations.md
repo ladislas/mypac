@@ -1,6 +1,8 @@
 # Local Pi evaluations
 
-`pac-eval` runs every scenario/profile pair in a fresh Pi session and disposable Git clone. Generated data defaults to `~/.pi/agent/evals/<evaluation-id>/`; it must remain outside the target repository and invoking checkout.
+`pac-eval` runs every scenario/profile pair in a fresh Pi session and disposable Git clone. Each invocation creates a fresh directory under `~/.pi/agent/evals/<evaluation-id>/`. The preview shows `run-XXXXXX` as a placeholder and reserves nothing. Use the final JSON result’s `outputDirectory` for the actual path.
+
+To choose a destination, set `outputDirectory` in the manifest. Relative paths resolve from the manifest directory. Missing parents are created, but the final directory must not exist, even if empty. If two invocations request the same path, only one can create it. Choose a new path for retries. Keep output outside the target repository and invoking checkout.
 
 ## Manifest structure
 
@@ -93,13 +95,14 @@ The evaluation output directory contains:
 Regenerate HTML using only canonical results (no Pi session or repository access is required):
 
 ```sh
-npm run eval -- --report ~/.pi/agent/evals/mvp-smoke/results.json
+# Set output to the outputDirectory printed by the run.
+npm run eval -- --report "$output/results.json"
 ```
 
 An optional second path writes elsewhere:
 
 ```sh
-npm run eval -- --report ~/.pi/agent/evals/mvp-smoke/results.json /tmp/mvp-smoke-report.html
+npm run eval -- --report "$output/results.json" /tmp/mvp-smoke-report.html
 ```
 
 Do not copy or commit generated `results.json`, `report.html`, sessions, logs, diffs, or other live evaluation artifacts into this repository.

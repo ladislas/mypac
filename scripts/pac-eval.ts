@@ -59,7 +59,7 @@ export interface EvalScenario {
 export interface EvalManifest {
   version: 1;
   id: string;
-  outputDirectory: string;
+  outputDirectory?: string;
   repository: { path: string; ref: string };
   profiles: EvalProfile[];
   scenarios: EvalScenario[];
@@ -283,10 +283,9 @@ export function parseManifest(value: unknown, manifestDirectory = process.cwd())
   assertUnique(scenarios, "manifest.scenarios");
 
   const repositoryPath = resolve(manifestDirectory, string(repository.path, "manifest.repository.path"));
-  const configuredOutput = parsed.outputDirectory === undefined
-    ? resolve(homedir(), ".pi", "agent", "evals", evaluationId)
-    : string(parsed.outputDirectory, "manifest.outputDirectory");
-  const outputDirectory = isAbsolute(configuredOutput) ? configuredOutput : resolve(manifestDirectory, configuredOutput);
+  const outputDirectory = parsed.outputDirectory === undefined
+    ? undefined
+    : resolve(manifestDirectory, string(parsed.outputDirectory, "manifest.outputDirectory"));
 
   return {
     version: 1,
@@ -306,6 +305,10 @@ export function expandMatrix(manifest: EvalManifest): MatrixRun[] {
   );
 }
 
+function defaultOutputRoot(manifest: EvalManifest): string {
+  return resolve(homedir(), ".pi", "agent", "evals", manifest.id);
+}
+
 export function previewManifest(manifest: EvalManifest) {
   const runs = expandMatrix(manifest);
   return {
@@ -321,7 +324,7 @@ export function previewManifest(manifest: EvalManifest) {
       tools: profile.execution?.tools ?? DEFAULT_TOOLS,
       packageResources: profile.package?.resources ?? {},
     })),
-    outputDirectory: manifest.outputDirectory,
+    outputDirectory: manifest.outputDirectory ?? join(defaultOutputRoot(manifest), "run-XXXXXX"),
   };
 }
 
@@ -624,8 +627,10 @@ function inside(path: string, parent: string): boolean {
   return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== "..");
 }
 
+type OwnedManifest = EvalManifest & { outputDirectory: string };
+
 async function executeRun(
-  manifest: EvalManifest,
+  manifest: OwnedManifest,
   matrixRun: MatrixRun,
   baseSha: string,
   packageSha: string | undefined,
@@ -654,7 +659,7 @@ async function executeRun(
 }
 
 async function executeIsolatedRun(
-  manifest: EvalManifest,
+  manifest: OwnedManifest,
   matrixRun: MatrixRun,
   baseSha: string,
   packageSha: string | undefined,
@@ -835,29 +840,39 @@ async function executeIsolatedRun(
 }
 
 export async function runEvaluation(
-  manifest: EvalManifest,
+  input: EvalManifest,
   dependencies: EvaluationDependencies = {},
-): Promise<RunResult[]> {
-  if (inside(manifest.outputDirectory, manifest.repository.path) || inside(manifest.outputDirectory, process.cwd())) {
+) {
+  const destination = input.outputDirectory ?? defaultOutputRoot(input);
+  if (inside(destination, input.repository.path) || inside(destination, process.cwd())) {
     throw new Error("Evaluation output directory must be outside the target repository and invoking checkout");
   }
-  const baseSha = await requireGit(manifest.repository.path, ["rev-parse", `${manifest.repository.ref}^{commit}`], "cannot resolve repository ref");
+  const baseSha = await requireGit(input.repository.path, ["rev-parse", `${input.repository.ref}^{commit}`], "cannot resolve repository ref");
   const packageShas = new Map<string, string>();
-  for (const profile of manifest.profiles) {
+  for (const profile of input.profiles) {
     if (!profile.package) continue;
     packageShas.set(
       profile.id,
       await requireGit(profile.package.path, ["rev-parse", `${profile.package.ref}^{commit}`], `cannot resolve package ref for ${profile.id}`),
     );
   }
-  await mkdir(manifest.outputDirectory, { recursive: true });
+  let outputDirectory: string;
+  if (input.outputDirectory === undefined) {
+    await mkdir(destination, { recursive: true });
+    outputDirectory = await mkdtemp(join(destination, "run-"));
+  } else {
+    await mkdir(dirname(destination), { recursive: true });
+    await mkdir(destination);
+    outputDirectory = destination;
+  }
+  const manifest = { ...input, outputDirectory };
   await writeFile(join(manifest.outputDirectory, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   const results: RunResult[] = [];
   for (const matrixRun of expandMatrix(manifest)) {
     results.push(await executeRun(manifest, matrixRun, baseSha, packageShas.get(matrixRun.profile.id), dependencies));
   }
   await writeEvaluationOutputs(manifest.outputDirectory, buildCanonicalEvaluationResult(manifest, results));
-  return results;
+  return { outputDirectory, results };
 }
 
 async function loadManifest(path: string): Promise<EvalManifest> {
@@ -885,8 +900,8 @@ async function main(args: string[]): Promise<void> {
     return;
   }
   process.stderr.write(`Evaluation plan:\n${JSON.stringify(previewManifest(manifest), null, 2)}\n`);
-  const results = await runEvaluation(manifest);
-  process.stdout.write(`${JSON.stringify({ evaluationId: manifest.id, outputDirectory: manifest.outputDirectory, results }, null, 2)}\n`);
+  const evaluation = await runEvaluation(manifest);
+  process.stdout.write(`${JSON.stringify({ evaluationId: manifest.id, ...evaluation }, null, 2)}\n`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
