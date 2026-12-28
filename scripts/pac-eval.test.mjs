@@ -400,6 +400,7 @@ test("dry-run validates and previews the expanded matrix without launching Pi", 
   assert.deepEqual(preview.runs[1].tools, ["read", "bash", "edit", "write", "grep", "find", "ls"]);
   assert.deepEqual(preview.runs[1].packageResources, { prompts: ["prompts"], skills: ["skills"] });
   assert.equal(preview.outputDirectory, outputDirectory);
+  await assert.rejects(access(outputDirectory), { code: "ENOENT" });
 });
 
 async function initializeRepository(path) {
@@ -458,6 +459,7 @@ if (process.env.EVIDENCE_MODE) {
   await writeFile("implementation.txt", "changed\\n");
   await writeFile("result.txt", "artifact\\n");
 }
+if (process.env.FAIL_RESULT_WRITE) await mkdir(join(sessionDir, "..", "result.json"));
 if (process.env.FAKE_TIMEOUT_READY) await writeFile(process.env.FAKE_TIMEOUT_READY, "ready\\n");
 console.log("fake pi stdout", JSON.stringify({
   home: process.env.HOME,
@@ -511,7 +513,7 @@ test("retained diff covers committed, uncommitted, mixed, untracked, and no-chan
     manifest.scenarios[0].artifacts = [];
     manifest.scenarios[0].verify = [];
 
-    const [result] = await runEvaluation(manifest, {
+    const { results: [result] } = await runEvaluation(manifest, {
       piCommand: { command: process.execPath, leadingArgs: [fakePi] },
       environment: { EVIDENCE_MODE: fixture.mode },
     });
@@ -537,7 +539,7 @@ test("Git evidence capture failures produce a runner error instead of an empty d
   manifest.scenarios[0].artifacts = [];
   manifest.scenarios[0].verify = [];
 
-  const [result] = await runEvaluation(manifest, {
+  const { results: [result] } = await runEvaluation(manifest, {
     piCommand: { command: process.execPath, leadingArgs: [fakePi] },
     environment: { EVIDENCE_MODE: "capture-failure" },
   });
@@ -562,6 +564,58 @@ test("Git evidence capture failures produce a runner error instead of an empty d
   );
 });
 
+test("reused defaults and competing explicit writers retain independent evidence", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "pac-eval-ownership-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const previous = process.env.HOME;
+  process.env.HOME = directory;
+  t.after(() => {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+  });
+  const repository = join(directory, "source");
+  await initializeRepository(repository);
+  const fakePi = join(directory, "fake-pi.mjs");
+  await writeFakePi(fakePi);
+  const dependencies = { piCommand: { command: process.execPath, leadingArgs: [fakePi] } };
+  const manifest = parseManifest(validManifest(repository));
+  manifest.profiles = [manifest.profiles[0]];
+  const first = await runEvaluation(manifest, dependencies);
+  const second = await runEvaluation(manifest, dependencies);
+  const root = join(directory, ".pi", "agent", "evals", manifest.id);
+  assert.deepEqual((await readdir(root)).map(name => join(root, name)).sort(),
+    [first.outputDirectory, second.outputDirectory].sort());
+  assert.notEqual(first.outputDirectory, second.outputDirectory);
+
+  const explicit = { ...manifest, outputDirectory: join(directory, "nested", "output") };
+  const race = await Promise.allSettled([
+    runEvaluation(explicit, dependencies),
+    runEvaluation(explicit, dependencies),
+  ]);
+  assert.deepEqual(race.map(item => item.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(race.find(item => item.status === "rejected").reason.code, "EEXIST");
+  const winner = race.find(item => item.status === "fulfilled").value;
+  assert.equal(winner.outputDirectory, explicit.outputDirectory);
+  const before = await readFile(join(explicit.outputDirectory, "results.json"));
+  await assert.rejects(runEvaluation(explicit, dependencies), { code: "EEXIST" });
+  assert.deepEqual(await readFile(join(explicit.outputDirectory, "results.json")), before);
+
+  for (const { outputDirectory } of [first, second, winner]) {
+    const read = path => readFile(join(outputDirectory, path), "utf8");
+    assert.equal(JSON.parse(await read("manifest.json")).outputDirectory, outputDirectory);
+    const [run] = JSON.parse(await read("results.json")).runs;
+    assert.equal(run.status, "passed");
+    assert.equal(run.telemetry.sessions.length, 1);
+    assert.equal(run.telemetry.tokens.total, 20);
+    assert.equal(run.telemetry.cost.total, 0.2);
+    const artifact = run.retainedArtifacts.find(ref => ref.kind === "artifact");
+    assert.equal(await read(artifact.path), "artifact\n");
+    const sessions = run.retainedArtifacts.find(ref => ref.kind === "sessions");
+    assert.deepEqual(await readdir(join(outputDirectory, sessions.path)), ["session.jsonl"]);
+    for (const reference of run.retainedArtifacts) await access(join(outputDirectory, reference.path));
+  }
+});
+
 for (const mode of ["success", "partial setup", "result write"]) {
   test(`private Pi state stays outside evidence and is removed after ${mode}`, async (t) => {
     const directory = await mkdtemp(join(tmpdir(), "pac-eval-private-"));
@@ -581,7 +635,6 @@ for (const mode of ["success", "partial setup", "result write"]) {
     const manifest = validManifest(repository, join(directory, "output"));
     manifest.profiles = [manifest.profiles[0]];
     const run = join(manifest.outputDirectory, "runs", "narrow-change", "control");
-    if (mode === "result write") await mkdir(join(run, "result.json"), { recursive: true });
 
     const scratch = join(directory, "scratch");
     await mkdir(scratch);
@@ -593,12 +646,13 @@ for (const mode of ["success", "partial setup", "result write"]) {
     });
     const evaluation = runEvaluation(manifest, {
       agentDirectory,
+      environment: mode === "result write" ? { FAIL_RESULT_WRITE: "1" } : {},
       piCommand: { command: process.execPath, leadingArgs: [fakePi] },
     });
     if (mode === "partial setup") await assert.rejects(evaluation, /models\.json/);
     else {
-      if (mode === "result write") await assert.rejects(evaluation, /result\.json/);
-      else assert.equal((await evaluation)[0].status, "passed");
+      if (mode === "result write") await assert.rejects(evaluation, { code: "EISDIR", path: join(run, "result.json") });
+      else assert.equal((await evaluation).results[0].status, "passed");
       const stdout = await readFile(join(run, "stdout.log"), "utf8");
       const child = JSON.parse(stdout.split("fake pi stdout ")[1]);
       assert.deepEqual(child.copied, files);
@@ -634,7 +688,7 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
     timeoutMs: 1000,
   }];
 
-  const results = await runEvaluation(manifest, {
+  const { results } = await runEvaluation(manifest, {
     piCommand: { command: process.execPath, leadingArgs: [fakePi] },
     agentDirectory,
   });
@@ -707,7 +761,7 @@ test("process-group signal failures become bounded runner errors with partial ou
   const started = Date.now();
 
   try {
-    const [result] = await runEvaluation(manifest, {
+    const { results: [result] } = await runEvaluation(manifest, {
       piCommand: { command: process.execPath, leadingArgs: [fakePi] },
       environment: { FAKE_TIMEOUT: "1" },
       processKill(pid) {
@@ -771,7 +825,7 @@ test("failed, timed-out, mismatched, and verification-failed children retain nor
       }
       await readyWatcher.return();
     }
-    const [result] = await evaluation;
+    const { results: [result] } = await evaluation;
 
     assert.equal(result.status, fixture.expected, fixture.name);
     assert.equal(JSON.parse(await readFile(join(manifest.outputDirectory, result.paths.result), "utf8")).status, fixture.expected);
