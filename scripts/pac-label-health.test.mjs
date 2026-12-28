@@ -78,54 +78,60 @@ test("renderWarningComment includes the managed marker and problem list", () => 
 	assert.match(body, /Legacy label `prd` is present\./);
 });
 
-test("reconcileManagedComment creates a managed comment when problems exist", async () => {
-	const calls = [];
-	const action = await reconcileManagedComment({
-		issueNumber: 203,
-		result: { problems: [{ kind: "conflicting-execution", message: "bad labels" }] },
-		client: {
+const actionsBot = { id: 41898282, type: "Bot" };
+const quote = { id: 1, user: { id: 101, type: "User" }, body: `> ${MANAGED_COMMENT_MARKER}` };
+const ignored = [
+	{ id: 2, user: { id: 102, type: "Bot" }, body: MANAGED_COMMENT_MARKER },
+	{ id: 3, body: MANAGED_COMMENT_MARKER },
+	{ id: 4, user: null, body: MANAGED_COMMENT_MARKER },
+	{ id: 5, user: actionsBot, body: "unrelated" },
+];
+
+for (const position of ["first", "last"]) {
+	test(`reconcileManagedComment only mutates owned warnings with a human quote ${position}`, async () => {
+		const comments = [
+			...ignored,
+			{ id: 6, user: actionsBot, body: MANAGED_COMMENT_MARKER },
+			{ id: 7, user: actionsBot, body: MANAGED_COMMENT_MARKER },
+		];
+		if (position === "first") comments.unshift({ ...quote });
+		else comments.push({ ...quote });
+
+		const calls = [];
+		const client = {
 			async fetchComments() {
-				return [];
+				return comments;
 			},
 			async createComment(issueNumber, body) {
 				calls.push(["create", issueNumber, body]);
+				comments.push({ id: 8, user: actionsBot, body });
 			},
-			async updateComment() {
-				throw new Error("unexpected update");
+			async updateComment(id, body) {
+				calls.push(["update", id, body]);
+				const index = comments.findIndex((comment) => comment.id === id);
+				comments[index] = { ...comments[index], body };
 			},
-			async deleteComment() {
-				throw new Error("unexpected delete");
+			async deleteComment(id) {
+				calls.push(["delete", id]);
+				comments.splice(comments.findIndex((comment) => comment.id === id), 1);
 			},
-		},
+		};
+		const check = (result) => reconcileManagedComment({ client, issueNumber: 203, result });
+		const bad = analyze(["pac:hitl", "pac:afk"]);
+		const healthy = analyze([]);
+		const warning = renderWarningComment(bad);
+
+		assert.equal(await check(bad), "updated");
+		assert.equal(await check(bad), "unchanged");
+		assert.equal(await check(healthy), "deleted");
+		assert.equal(await check(healthy), "unchanged");
+		assert.equal(await check(bad), "created");
+		assert.equal(await check(bad), "unchanged");
+		assert.deepEqual(calls, [
+			["delete", 7],
+			["update", 6, warning],
+			["delete", 6],
+			["create", 203, warning],
+		]);
 	});
-
-	assert.equal(action, "created");
-	assert.equal(calls[0][0], "create");
-	assert.equal(calls[0][1], 203);
-	assert.match(calls[0][2], /bad labels/);
-});
-
-test("reconcileManagedComment deletes a managed comment when problems are fixed", async () => {
-	const calls = [];
-	const action = await reconcileManagedComment({
-		issueNumber: 203,
-		result: { problems: [] },
-		client: {
-			async fetchComments() {
-				return [{ id: 1, body: `${MANAGED_COMMENT_MARKER}\nold warning` }];
-			},
-			async createComment() {
-				throw new Error("unexpected create");
-			},
-			async updateComment() {
-				throw new Error("unexpected update");
-			},
-			async deleteComment(commentId) {
-				calls.push(["delete", commentId]);
-			},
-		},
-	});
-
-	assert.equal(action, "deleted");
-	assert.deepEqual(calls, [["delete", 1]]);
-});
+}

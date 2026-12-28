@@ -45,6 +45,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Prevent label-health checks from editing or deleting comments by people or other bots that quote the warning marker. ([#593](https://github.com/ladislas/mypac/issues/593))
 - Check settings fixups by executing the loader. Separate report fields and recovered facts from manual session review in progressive review, triage and CCR evaluations. ([#591](https://github.com/ladislas/mypac/issues/591))
 - Evaluate working-tree-only review fixes against a disposable partially staged Git fixture, including unrelated user edits. ([#591](https://github.com/ladislas/mypac/issues/591))
 - Keep hook reconciliation tests from downloading `hk`: reuse the installed mise pin, with time limits and install guidance when it is missing.
