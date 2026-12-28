@@ -34,6 +34,21 @@ test("runProcess preserves ordinary nonzero completion and output", async () => 
   assert.equal(result.stderr, "stderr\n");
 });
 
+test("runProcess decodes split UTF-8 independently on stdout and stderr", async () => {
+  const result = await runProcess(process.execPath, ["-e", `
+    const out = Buffer.from("雪");
+    const err = Buffer.from("🌱");
+    process.stdout.write(out.subarray(0, 1));
+    process.stderr.write(err.subarray(0, 2));
+    setTimeout(() => {
+      process.stdout.write(out.subarray(1));
+      process.stderr.write(err.subarray(2));
+    }, 50);
+  `], { cwd: process.cwd(), timeoutMs: 1_000 });
+
+  assert.deepEqual([result.stdout, result.stderr], ["雪", "🌱"]);
+});
+
 test("runProcess preserves direct-child SIGTERM evidence while escalating a persistent grandchild", async () => {
   const fixture = `
     const { spawn } = require("node:child_process");

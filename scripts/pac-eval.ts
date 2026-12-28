@@ -378,8 +378,8 @@ export function runProcess(
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
     const killProcessGroup = (signal: NodeJS.Signals) => {
       if (child.pid === undefined) return;
       try {
@@ -606,13 +606,6 @@ export async function collectRunSessionTelemetry(sessionDirectory: string): Prom
   };
 }
 
-function changedFiles(status: string): string[] {
-  return status.split("\n").filter(Boolean).map((line) => {
-    const path = line.slice(3);
-    return path.includes(" -> ") ? path.split(" -> ").at(-1)! : path;
-  }).sort();
-}
-
 function commitSummary(log: string): Array<{ sha: string; subject: string }> {
   return log.split("\n").filter(Boolean).map((line) => {
     const separator = line.indexOf("\t");
@@ -685,6 +678,7 @@ async function executeIsolatedRun(
   let packageDirectory: string | undefined;
   let verification: RunResult["verification"] = [];
   let gitStatus = "";
+  let changedFiles: string[] = [];
   let diff = "";
   let commits = "";
   let diffPath = "";
@@ -747,6 +741,8 @@ async function executeIsolatedRun(
     gitStatus = await requireGitOutput(repositoryDirectory, ["status", "--porcelain=v1"], "cannot capture Git status");
     await requireGit(repositoryDirectory, ["add", "--intent-to-add", "--all"], "cannot include untracked files in retained diff");
     diff = await requireGitOutput(repositoryDirectory, ["diff", "--binary", baseSha], "cannot capture retained diff");
+    const names = await requireGitOutput(repositoryDirectory, ["diff", "--name-only", "-z", baseSha], "cannot list changed files");
+    changedFiles = names.split("\0").filter(Boolean).sort();
     await requireGit(repositoryDirectory, ["reset", "--quiet"], "cannot restore Git index after evidence capture");
     commits = await requireGitOutput(
       repositoryDirectory,
@@ -819,7 +815,7 @@ async function executeIsolatedRun(
     verification,
     git: {
       status: gitStatus,
-      changedFiles: changedFiles(gitStatus),
+      changedFiles,
       commits: commitSummary(commits),
       diffPath,
       commitsPath,
@@ -902,6 +898,7 @@ async function main(args: string[]): Promise<void> {
   process.stderr.write(`Evaluation plan:\n${JSON.stringify(previewManifest(manifest), null, 2)}\n`);
   const evaluation = await runEvaluation(manifest);
   process.stdout.write(`${JSON.stringify({ evaluationId: manifest.id, ...evaluation }, null, 2)}\n`);
+  if (evaluation.results.some(run => run.status !== "passed")) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

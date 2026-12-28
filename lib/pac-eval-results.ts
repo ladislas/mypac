@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { EvalManifest, EvalProfile, EvalScenario, RunResult } from "../scripts/pac-eval.ts";
 
 export const EVALUATION_RESULT_SCHEMA_VERSION = 1 as const;
@@ -205,17 +205,17 @@ function formatCost(run: CanonicalRunResult): string {
 }
 
 function artifactHref(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
+  return path.split(sep).map(encodeURIComponent).join("/");
 }
 
-function runCard(run: CanonicalRunResult): string {
+function runCard(run: CanonicalRunResult, evidenceRoot: string): string {
   const actual = run.actualConfiguration
     ? `${run.actualConfiguration.provider}/${run.actualConfiguration.model} · ${run.actualConfiguration.thinking}`
     : "Unknown";
   const warnings = run.warnings.length === 0 ? "" : `<div class="warnings"><strong>Warnings</strong><ul>${run.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>`;
   const verification = run.verification.length === 0 ? "Not configured" : run.verification.map((item) => `${item.status}: ${item.command.join(" ")}`).join("; ");
   const commits = run.git.commits.length === 0 ? "None" : `<ul>${run.git.commits.map((commit) => `<li><code>${escapeHtml(commit.sha)}</code> ${escapeHtml(commit.subject)}</li>`).join("")}</ul>`;
-  const artifacts = run.retainedArtifacts.length === 0 ? "None" : `<ul>${run.retainedArtifacts.map((artifact) => `<li>${escapeHtml(artifact.kind)}: <a href="${escapeHtml(artifactHref(artifact.path))}">${escapeHtml(artifact.path)}</a></li>`).join("")}</ul>`;
+  const artifacts = run.retainedArtifacts.length === 0 ? "None" : `<ul>${run.retainedArtifacts.map((artifact) => `<li>${escapeHtml(artifact.kind)}: <a href="${escapeHtml(artifactHref(join(evidenceRoot, artifact.path)))}">${escapeHtml(artifact.path)}</a></li>`).join("")}</ul>`;
   return `<article class="run-card">
     <header><h3>${escapeHtml(run.profileId)}</h3><span class="status status-${escapeHtml(run.status)}">${escapeHtml(run.status)}</span></header>
     <dl>
@@ -238,11 +238,11 @@ function runCard(run: CanonicalRunResult): string {
   </article>`;
 }
 
-export function renderEvaluationReport(result: CanonicalEvaluationResult): string {
+export function renderEvaluationReport(result: CanonicalEvaluationResult, evidenceRoot = ""): string {
   if (result.schemaVersion !== EVALUATION_RESULT_SCHEMA_VERSION) throw new Error(`Unsupported evaluation result schema version: ${result.schemaVersion}`);
   const scenarioSections = result.matrix.scenarios.map((scenario) => {
     const runs = result.runs.filter((run) => run.scenarioId === scenario.id);
-    return `<section><h2>${escapeHtml(scenario.id)}</h2><p>${escapeHtml(scenario.prompt)}</p><div class="comparison">${runs.map(runCard).join("\n")}</div></section>`;
+    return `<section><h2>${escapeHtml(scenario.id)}</h2><p>${escapeHtml(scenario.prompt)}</p><div class="comparison">${runs.map(run => runCard(run, evidenceRoot)).join("\n")}</div></section>`;
   }).join("\n");
   const matrixRuns = result.matrix.runs.map((run) => `<li>${escapeHtml(run.scenarioId)} × ${escapeHtml(run.profileId)}</li>`).join("");
   const matrixScenarios = result.matrix.scenarios.map((scenario) => `<li><strong>${escapeHtml(scenario.id)}</strong> · timeout ${scenario.timeoutMs === undefined ? "default" : escapeHtml(formatDuration(scenario.timeoutMs))} · verification ${scenario.verify?.length ?? 0} · requested artifacts ${scenario.artifacts?.length ?? 0}</li>`).join("");
@@ -270,7 +270,9 @@ export async function writeEvaluationOutputs(outputDirectory: string, result: Ca
 
 export async function regenerateEvaluationReport(resultsPath: string, outputPath?: string): Promise<string> {
   const parsed = JSON.parse(await readFile(resultsPath, "utf8")) as CanonicalEvaluationResult;
-  const html = renderEvaluationReport(parsed);
-  await writeFile(outputPath ?? join(resultsPath, "..", "report.html"), html);
+  const resultsDirectory = dirname(resultsPath);
+  const reportPath = outputPath ?? join(resultsDirectory, "report.html");
+  const html = renderEvaluationReport(parsed, relative(dirname(reportPath), resultsDirectory));
+  await writeFile(reportPath, html);
   return html;
 }

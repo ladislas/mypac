@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, readdir, readFile, rm, stat, watch, writeFile } from "node:fs/promises";
+import { execFile, spawnSync } from "node:child_process";
+import { access, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, symlink, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -447,7 +447,9 @@ if (process.env.EVIDENCE_MODE) {
     execFileSync("git", ["add", "staged.txt"]);
   }
   if (process.env.EVIDENCE_MODE === "mixed") {
+    await writeFile("README.md", "unstaged change\\n");
     await writeFile("committed.txt", "committed and uncommitted change\\n");
+    await writeFile(" odd -> name\\n雪.txt ", "untracked change\\n");
   }
   if (process.env.EVIDENCE_MODE === "untracked") {
     await writeFile("untracked.txt", "untracked change\\n");
@@ -473,11 +475,54 @@ if (process.env.FAKE_FAILURE === "1") process.exitCode = 7;
 `);
 }
 
+test("CLI finishes the matrix and publishes evidence before signaling failure", async (t) => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "pac-eval-cli-")));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const repository = join(directory, "source");
+  await initializeRepository(repository);
+
+  // Run the real CLI against a disposable installation with only a fake Pi binary.
+  const cli = join(directory, "scripts", "pac-eval.ts");
+  const pi = join(directory, "node_modules", "@earendil-works", "pi-coding-agent");
+  await mkdir(join(directory, "scripts"));
+  await copyFile(new URL("./pac-eval.ts", import.meta.url), cli);
+  await symlink(new URL("../lib", import.meta.url), join(directory, "lib"));
+  await mkdir(join(pi, "dist", "bundle"), { recursive: true });
+  await writeFile(join(pi, "package.json"), JSON.stringify({ type: "module", version: PINNED_PI_VERSION }));
+  await writeFakePi(join(pi, "dist", "bundle", "cli.js"));
+
+  for (const [mode, expected, code] of [
+    ["success", ["passed"], 0],
+    ["mixed", ["verification_failed", "passed"], 1],
+    ["failure", ["child_failed"], 1],
+  ]) {
+    const output = join(directory, mode);
+    const manifest = validManifest(repository, output);
+    manifest.profiles = [manifest.profiles[0]];
+    const scenario = manifest.scenarios[0];
+    if (mode === "mixed") {
+      manifest.scenarios.unshift({ ...scenario, id: "first", verify: [{ command: "node", args: ["-e", "process.exit(1)"] }] });
+    }
+    const result = spawnSync(process.execPath, ["--experimental-strip-types", cli, await writeManifest(directory, manifest)], {
+      encoding: "utf8",
+      env: { ...process.env, PI_CODING_AGENT_DIR: join(directory, "agent"), FAKE_FAILURE: mode === "failure" ? "1" : "0" },
+    });
+    assert.ok(result.stdout, result.stderr);
+    const summary = JSON.parse(result.stdout);
+    const saved = JSON.parse(await readFile(join(output, "results.json"), "utf8"));
+    const html = await readFile(join(output, "report.html"), "utf8");
+    assert.deepEqual(summary.results.map(run => run.status), expected, mode);
+    assert.deepEqual(saved.runs.map(run => run.status), expected, mode);
+    for (const status of expected) assert.ok(html.includes(`>${status}</span>`), mode);
+    assert.equal(result.status, code, mode);
+  }
+});
+
 test("retained diff covers committed, uncommitted, mixed, untracked, and no-change runs", async () => {
   const cases = [
     {
       mode: "committed-only",
-      changedFiles: [],
+      changedFiles: ["committed.txt"],
       commits: ["committed evidence"],
       evidence: [/committed change/],
     },
@@ -489,9 +534,9 @@ test("retained diff covers committed, uncommitted, mixed, untracked, and no-chan
     },
     {
       mode: "mixed",
-      changedFiles: ["committed.txt"],
+      changedFiles: [" odd -> name\n雪.txt ", "README.md", "committed.txt"],
       commits: ["committed evidence"],
-      evidence: [/committed and uncommitted change/],
+      evidence: [/committed and uncommitted change/, /unstaged change/, /untracked change/],
     },
     {
       mode: "untracked",
