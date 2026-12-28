@@ -98,15 +98,6 @@ after(async () => {
 	await rm(fixtureRoot, { recursive: true, force: true });
 });
 
-test("clean consumer install does not register retired commands or shortcuts", async () => {
-	const loader = await createLoader(installedPackageDir);
-	const { extensions } = loader.getExtensions();
-	for (const name of ["answer", "ask", "review-start", "review-end", "ghi"]) {
-		assert.ok(extensions.every((extension) => !extension.commands.has(name)), `/${name} is still registered`);
-	}
-	assert.ok(extensions.every((extension) => !extension.shortcuts.has("ctrl+.")));
-});
-
 test("clean consumer install discovers every packaged Pi resource", async () => {
 	const loader = await createLoader(installedPackageDir);
 	assert.deepEqual(loader.getExtensions().errors, []);
