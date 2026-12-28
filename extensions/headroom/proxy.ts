@@ -46,10 +46,6 @@ export class HeadroomProxyManager {
 		return this.managed;
 	}
 
-	updateOptions(options: HeadroomProxyOptions): void {
-		this.options = { ...options, host: options.host ?? "127.0.0.1" };
-	}
-
 	async ensureRunning(onStatus?: (message: string) => void): Promise<{ ok: true; managed: boolean } | { ok: false; error: Error }> {
 		if (await this.isHealthy()) {
 			return { ok: true, managed: this.managed };
