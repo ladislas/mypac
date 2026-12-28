@@ -902,6 +902,7 @@ async function main(args: string[]): Promise<void> {
   process.stderr.write(`Evaluation plan:\n${JSON.stringify(previewManifest(manifest), null, 2)}\n`);
   const evaluation = await runEvaluation(manifest);
   process.stdout.write(`${JSON.stringify({ evaluationId: manifest.id, ...evaluation }, null, 2)}\n`);
+  if (evaluation.results.some(run => run.status !== "passed")) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

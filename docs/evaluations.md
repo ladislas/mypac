@@ -2,6 +2,8 @@
 
 `pac-eval` runs every scenario/profile pair in a fresh Pi session and disposable Git clone. Each invocation creates a fresh directory under `~/.pi/agent/evals/<evaluation-id>/`. The preview shows `run-XXXXXX` as a placeholder and reserves nothing. Use the final JSON result’s `outputDirectory` for the actual path.
 
+The CLI finishes the full matrix, writes `results.json` and `report.html`, and prints the JSON summary to stdout. It exits 0 only if every run passed, or 1 if any run did not pass. Setup or output errors can stop execution before a summary is available.
+
 To choose a destination, set `outputDirectory` in the manifest. Relative paths resolve from the manifest directory. Missing parents are created, but the final directory must not exist, even if empty. If two invocations request the same path, only one can create it. Choose a new path for retries. Keep output outside the target repository and invoking checkout.
 
 ## Manifest structure

@@ -45,6 +45,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Make `pac-eval` exit nonzero after saving evidence and printing the summary if any run did not pass. ([#596](https://github.com/ladislas/mypac/issues/596))
 - Give each `pac-eval` invocation a fresh default directory and reject existing explicit destinations so reruns and concurrent starts cannot overwrite evidence or combine session costs. ([#595](https://github.com/ladislas/mypac/issues/595))
 
 - Keep `pac-eval` child homes and Pi credentials in private temporary storage outside retained evidence, and clean up even when setup or result writing fails. ([#594](https://github.com/ladislas/mypac/issues/594))
