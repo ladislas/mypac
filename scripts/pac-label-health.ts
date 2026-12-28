@@ -5,6 +5,8 @@ import type { GitHubLabel, LabelSpec } from "../extensions/pac-setup-workflows/t
 
 export const MANAGED_COMMENT_MARKER = "<!-- pac:label-health -->";
 
+const GITHUB_ACTIONS_BOT_ID = 41898282;
+
 const PAC_STATE_LABELS = new Set([
 	"pac:needs_triage",
 	"pac:needs_info",
@@ -19,6 +21,7 @@ const EXECUTION_LABELS = new Set(["pac:hitl", "pac:afk"]);
 type IssueComment = {
 	id: number;
 	body?: string;
+	user?: { id: number } | null;
 };
 
 export type LabelHealthProblem = {
@@ -214,7 +217,9 @@ export async function reconcileManagedComment(options: {
 	result: LabelHealthResult;
 }): Promise<"created" | "updated" | "deleted" | "unchanged"> {
 	const comments = await options.client.fetchComments(options.issueNumber);
-	const managedComments = comments.filter((comment) => comment.body?.includes(MANAGED_COMMENT_MARKER));
+	const managedComments = comments.filter(
+		(comment) => comment.user?.id === GITHUB_ACTIONS_BOT_ID && comment.body?.includes(MANAGED_COMMENT_MARKER),
+	);
 	const [firstManagedComment, ...extraManagedComments] = managedComments;
 
 	for (const comment of extraManagedComments) {
