@@ -1,6 +1,6 @@
 # Fix Review Findings
 
-Load this reference only when the user requests applying review findings, including `/review-end` → “Return and fix findings” or `/pac-fix-copilot-review`. It is not review-time context.
+Load this reference only when the user requests applying review findings, including through `/pac-fix-copilot-review`. It is not review-time context.
 
 ## Committed changes
 

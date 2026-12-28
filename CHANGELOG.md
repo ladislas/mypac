@@ -59,6 +59,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Removed
 
+- Retire the Answer, Ask, Review, and GHI extensions, including their commands and Answer shortcut. Review and GitHub issue creation still work through skills. Ask's read-only guard is gone, and a default resume can restore broader tools. Follow the [safe resume instructions](docs/development.md#resuming-sessions-from-before-ask-and-review-were-removed) before continuing a historical Ask session. ([#587](https://github.com/ladislas/mypac/issues/587))
+
 - Remove the BTW extension and its `/btw` command. Existing sessions and sidechat histories remain untouched. ([#569](https://github.com/ladislas/mypac/issues/569))
 
 ## [2.0.0] - 2026-10-15

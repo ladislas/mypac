@@ -67,6 +67,20 @@ Run `pi --tools -codemode` to opt out for one invocation. A trusted project's `.
 
 When resuming with the default tool selection, Pi restores the tools recorded on the saved conversation's branch. If the branch has no system messages, Pi keeps the current startup selection instead. Changing `defaultTools` does not replace a recorded selection: use `--tools +codemode` or `--tools -codemode` when launching the resumed session to modify it, or pass plain tool names to `--tools` to replace it.
 
+### Resuming sessions from before Ask and Review were removed
+
+Ask's runtime read-only enforcement is gone. `/pac-llat` and requests to discuss without editing are instructions, not access controls. Old session files are not migrated. Pi restores tool changes recorded on the branch, not the last Ask toggle; if you stopped after toggling without another turn, it can restore the tool selection from before the toggle. Current package tools and MCP servers can also add tools on a default resume.
+
+If a branch was in Ask mode, or you are unsure, resume with an explicit read-only selection **before sending a prompt**:
+
+```sh
+pi --session /path/to/session.jsonl --no-mcp --tools read
+```
+
+Use `--no-mcp --no-tools` instead for no tools at all. For an exited Ask branch where you want to restore the previous access, replace `read` with the exact comma-separated list you intend to allow (for example `read,grep` if that was your restriction), not `+` modifiers or the defaults. Reuse the explicit flags on later launches if the restriction still matters. Before proceeding, check the active tool count under `Pi tool definitions` in `/context` (one for `--tools read`, zero for `--no-tools`).
+
+Hidden `[ASK MODE ACTIVE]` and `[ASK MODE ENDED]` guidance can still reach the model. On an exited branch, explicitly tell it that Ask was retired and give the current task, or use Pi's `/tree` to select a turn before Ask was enabled, without summarizing the old branch. Similarly, use `/tree` to return from a historical review branch to the original conversation; automatic return, summarization, and fix handoff are no longer available. Ask for review or fixes directly, and use `/pac-llat` for planning.
+
 ## Tooling
 
 ```sh

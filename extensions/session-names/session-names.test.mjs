@@ -111,5 +111,5 @@ test("extractSlashCommandArgument finds pac-lwot input", () => {
 		"https://github.com/ladislas/mypac/issues/126",
 	);
 	assert.equal(extractSlashCommandArgument("/pac-lwot", "pac-lwot"), "");
-	assert.equal(extractSlashCommandArgument("/ghi fix README", "pac-lwot"), null);
+	assert.equal(extractSlashCommandArgument("/pac-llat investigate README", "pac-lwot"), null);
 });

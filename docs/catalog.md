@@ -6,16 +6,13 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 
 | Extension | Surface | What it adds |
 | --- | --- | --- |
-| [`answer`](../extensions/answer/) | `/answer`, `ctrl+.` | Interactive Q&A for answering questions from the latest assistant message |
-| [`ask`](../extensions/ask/) | `/ask` | Discussion-only mode that prevents accidental changes |
+| [`compact-verification-output`](../extensions/compact-verification-output/) | `bash` tool results | Compact routine verification output while retaining failure details |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
 | [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
-| [`ghi`](../extensions/ghi/) | `/ghi` | GitHub issue creation through `gh` |
 | [`headroom`](../extensions/headroom/) | `/headroom` | Optional local Headroom proxy lifecycle and status |
 | [`notify`](../extensions/notify/) | `/notify-test`, background behavior | Terminal notifications when Pi is ready for input |
 | [`pac-setup-workflows`](../extensions/pac-setup-workflows/) | `/pac-setup-workflows` | GitHub workflow label inspection and setup |
 | [`personas`](../extensions/personas/) | `/persona` | Runtime persona discovery and selection |
-| [`review`](../extensions/review/) | `/review-start`, `/review-end` | Guided code-review sessions |
 | [`session-breakdown`](../extensions/session-breakdown/) | `/session-breakdown` | Session cost, model, directory, cache, and context statistics |
 | [`session-names`](../extensions/session-names/) | Background behavior | Work-context names for implementation and planning sessions |
 | [`shared-append-system`](../extensions/shared-append-system/) | Background behavior | Shared project instructions appended to the system prompt |
