@@ -1,5 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ApplyOperationResult, GitHubLabel, LabelSpec, ParsedCommand } from "./types.ts";
+import type { ApplyOperationResult, ApplyPlan, GitHubLabel, LabelSpec, ParsedCommand } from "./types.ts";
 import { normalizeColor } from "./drift.ts";
 
 export function splitArgs(input: string): string[] {
@@ -46,7 +45,7 @@ export function splitArgs(input: string): string[] {
 	return args;
 }
 
-function isOwnerRepo(value: string): boolean {
+export function isOwnerRepo(value: string): boolean {
 	return /^[^\s/]+\/[^\s/]+$/.test(value);
 }
 
@@ -84,26 +83,33 @@ export function parseCommand(input: string): ParsedCommand {
 
 type GhResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-async function runGh(pi: ExtensionAPI, args: string[]): Promise<GhResult<string>> {
-	const result = await pi.exec("gh", args, { timeout: 30_000 });
-	if (result.code !== 0) {
-		const output = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n");
-		return { ok: false, error: output || `gh ${args.join(" ")} failed with exit code ${result.code}` };
-	}
-	return { ok: true, value: result.stdout };
+export type RunGh = (args: string[]) => Promise<GhResult<string>>;
+
+export function setupError(message: string): string {
+	return [
+		"Could not inspect GitHub labels.",
+		"",
+		"Prerequisites:",
+		"- Run inside a GitHub repository or pass `--repo owner/repo`.",
+		"- Install GitHub CLI (`gh`).",
+		"- Authenticate with `gh auth login`.",
+		"",
+		"Details:",
+		message,
+	].join("\n");
 }
 
-export async function resolveRepo(pi: ExtensionAPI, repo?: string): Promise<GhResult<string>> {
+export async function resolveRepo(runGh: RunGh, repo?: string): Promise<GhResult<string>> {
 	if (repo) return { ok: true, value: repo };
-	const result = await runGh(pi, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+	const result = await runGh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
 	if (!result.ok) return result;
 	const value = result.value.trim();
 	if (!isOwnerRepo(value)) return { ok: false, error: "Could not infer GitHub repository. Pass --repo owner/repo." };
 	return { ok: true, value };
 }
 
-export async function fetchLabels(pi: ExtensionAPI, repo: string): Promise<GhResult<GitHubLabel[]>> {
-	const result = await runGh(pi, ["api", "--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]);
+export async function fetchLabels(runGh: RunGh, repo: string): Promise<GhResult<GitHubLabel[]>> {
+	const result = await runGh(["api", "--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]);
 	if (!result.ok) return result;
 	try {
 		return { ok: true, value: parsePaginatedLabels(result.value) };
@@ -147,13 +153,28 @@ export function parsePaginatedLabels(output: string): GitHubLabel[] {
 	return labels;
 }
 
-export async function renameLabel(
-	pi: ExtensionAPI,
+export async function applyLabelPlan(runGh: RunGh, repo: string, plan: ApplyPlan): Promise<ApplyOperationResult[]> {
+	const results: ApplyOperationResult[] = [];
+	for (const rename of plan.renames) {
+		results.push(await renameLabel(runGh, repo, rename.mapping.legacy, rename.expected));
+	}
+	for (const create of plan.creates) {
+		results.push(await createLabel(runGh, repo, create));
+	}
+	for (const update of plan.updates) {
+		results.push(await updateLabel(runGh, repo, update.expected));
+	}
+
+	return results;
+}
+
+async function renameLabel(
+	runGh: RunGh,
 	repo: string,
 	legacyName: string,
 	target: LabelSpec,
 ): Promise<ApplyOperationResult> {
-	const result = await runGh(pi, [
+	const result = await runGh([
 		"label",
 		"edit",
 		legacyName,
@@ -176,8 +197,8 @@ export async function renameLabel(
 	};
 }
 
-export async function createLabel(pi: ExtensionAPI, repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
-	const result = await runGh(pi, [
+async function createLabel(runGh: RunGh, repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
+	const result = await runGh([
 		"label",
 		"create",
 		label.name,
@@ -197,8 +218,8 @@ export async function createLabel(pi: ExtensionAPI, repo: string, label: LabelSp
 	};
 }
 
-export async function updateLabel(pi: ExtensionAPI, repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
-	const result = await runGh(pi, [
+async function updateLabel(runGh: RunGh, repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
+	const result = await runGh([
 		"label",
 		"edit",
 		label.name,

@@ -72,6 +72,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Removed
 
+- Drop the unused direct `diff` dependency. Pi still brings it in transitively. ([#599](https://github.com/ladislas/mypac/issues/599))
+
 - Remove the unsupported `pac-eval` and `pac-setup-workflows` npm binaries. Both tools still run [from a checkout](docs/development.md#tooling). ([#597](https://github.com/ladislas/mypac/issues/597))
 
 - Retire the Answer, Ask, Review, and GHI extensions, including their commands and Answer shortcut. Review and GitHub issue creation still work through skills. Ask's read-only guard is gone, and a default resume can restore broader tools. Follow the [safe resume instructions](docs/development.md#resuming-sessions-from-before-ask-and-review-were-removed) before continuing a historical Ask session. ([#587](https://github.com/ladislas/mypac/issues/587))
