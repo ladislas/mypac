@@ -5,20 +5,15 @@ import { stdin as input, stdout as output } from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { analyzeLabels, buildApplyPlan, countPlannedChanges, hasCleanRequiredLabels, normalizeColor } from "../extensions/pac-setup-workflows/drift.ts";
-import { parsePaginatedLabels } from "../extensions/pac-setup-workflows/github.ts";
+import { analyzeLabels, buildApplyPlan, countPlannedChanges, hasCleanRequiredLabels } from "../extensions/pac-setup-workflows/drift.ts";
+import { applyLabelPlan, fetchLabels, isOwnerRepo, resolveRepo, type RunGh, setupError } from "../extensions/pac-setup-workflows/github.ts";
 import { renderApplyPlan, renderApplyResults, renderCheckResult } from "../extensions/pac-setup-workflows/render.ts";
-import type { ApplyOperationResult, GitHubLabel, LabelCheckResult, LabelSpec, ParsedCommand } from "../extensions/pac-setup-workflows/types.ts";
+import type { LabelCheckResult, ParsedCommand } from "../extensions/pac-setup-workflows/types.ts";
 
 const execFileAsync = promisify(execFile);
 
 type CliCommand = Exclude<ParsedCommand, { action: "menu" | "error" }> & { yes: boolean };
 type CliParseResult = CliCommand | { action: "error"; message: string; yes: boolean };
-type GhResult<T> = { ok: true; value: T } | { ok: false; error: string };
-
-function isOwnerRepo(value: string): boolean {
-	return /^[^\s/]+\/[^\s/]+$/.test(value);
-}
 
 export function parseCliCommand(argv: string[]): CliParseResult {
 	const rest: string[] = [];
@@ -60,7 +55,7 @@ export function isAffirmativeConfirmation(value: string): boolean {
 	return value.trim().toLowerCase() === "yes";
 }
 
-async function runGh(args: string[]): Promise<GhResult<string>> {
+const runGh: RunGh = async (args) => {
 	try {
 		const result = await execFileAsync("gh", args, { timeout: 30_000, maxBuffer: 10 * 1024 * 1024 });
 		return { ok: true, value: result.stdout };
@@ -72,7 +67,7 @@ async function runGh(args: string[]): Promise<GhResult<string>> {
 		}
 		return { ok: false, error: error instanceof Error ? error.message : String(error) };
 	}
-}
+};
 
 function renderCliHelp(): string {
 	return [
@@ -95,105 +90,6 @@ function renderCliHelp(): string {
 	].join("\n");
 }
 
-function setupError(message: string): string {
-	return [
-		"Could not inspect GitHub labels.",
-		"",
-		"Prerequisites:",
-		"- Run inside a GitHub repository or pass `--repo owner/repo`.",
-		"- Install GitHub CLI (`gh`).",
-		"- Authenticate with `gh auth login`.",
-		"",
-		"Details:",
-		message,
-	].join("\n");
-}
-
-async function resolveRepo(repo?: string): Promise<GhResult<string>> {
-	if (repo) return { ok: true, value: repo };
-	const result = await runGh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
-	if (!result.ok) return result;
-	const value = result.value.trim();
-	if (!/^[^\s/]+\/[^\s/]+$/.test(value)) return { ok: false, error: "Could not infer GitHub repository. Pass --repo owner/repo." };
-	return { ok: true, value };
-}
-
-async function fetchLabels(repo: string): Promise<GhResult<GitHubLabel[]>> {
-	const result = await runGh(["api", "--paginate", "--slurp", `repos/${repo}/labels?per_page=100`]);
-	if (!result.ok) return result;
-	try {
-		return { ok: true, value: parsePaginatedLabels(result.value) };
-	} catch (error) {
-		return { ok: false, error: `Could not parse gh api labels output: ${error instanceof Error ? error.message : String(error)}` };
-	}
-}
-
-async function renameLabel(repo: string, legacyName: string, target: LabelSpec): Promise<ApplyOperationResult> {
-	const result = await runGh([
-		"label",
-		"edit",
-		legacyName,
-		"--repo",
-		repo,
-		"--name",
-		target.name,
-		"--color",
-		normalizeColor(target.color),
-		"--description",
-		target.description,
-	]);
-
-	return {
-		action: "rename",
-		label: legacyName,
-		target: target.name,
-		success: result.ok,
-		message: result.ok ? "renamed and metadata updated" : result.error,
-	};
-}
-
-async function createLabel(repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
-	const result = await runGh([
-		"label",
-		"create",
-		label.name,
-		"--repo",
-		repo,
-		"--color",
-		normalizeColor(label.color),
-		"--description",
-		label.description,
-	]);
-
-	return {
-		action: "create",
-		label: label.name,
-		success: result.ok,
-		message: result.ok ? "created" : result.error,
-	};
-}
-
-async function updateLabel(repo: string, label: LabelSpec): Promise<ApplyOperationResult> {
-	const result = await runGh([
-		"label",
-		"edit",
-		label.name,
-		"--repo",
-		repo,
-		"--color",
-		normalizeColor(label.color),
-		"--description",
-		label.description,
-	]);
-
-	return {
-		action: "update",
-		label: label.name,
-		success: result.ok,
-		message: result.ok ? "metadata updated" : result.error,
-	};
-}
-
 async function confirmApply(repo: string, changeCount: number): Promise<boolean> {
 	if (!process.stdin.isTTY) {
 		console.error("Apply mode requires explicit confirmation. Re-run with --yes to apply non-interactively.");
@@ -210,13 +106,13 @@ async function confirmApply(repo: string, changeCount: number): Promise<boolean>
 }
 
 async function checkLabels(repoArg?: string): Promise<{ repo: string; result: LabelCheckResult } | undefined> {
-	const resolved = await resolveRepo(repoArg);
+	const resolved = await resolveRepo(runGh, repoArg);
 	if (!resolved.ok) {
 		console.error(setupError(resolved.error));
 		return;
 	}
 
-	const labels = await fetchLabels(resolved.value);
+	const labels = await fetchLabels(runGh, resolved.value);
 	if (!labels.ok) {
 		console.error(setupError(labels.error));
 		return;
@@ -246,16 +142,7 @@ async function applyLabels(repoArg: string | undefined, yes: boolean): Promise<n
 		return 1;
 	}
 
-	const results: ApplyOperationResult[] = [];
-	for (const rename of plan.renames) {
-		results.push(await renameLabel(check.repo, rename.mapping.legacy, rename.expected));
-	}
-	for (const create of plan.creates) {
-		results.push(await createLabel(check.repo, create));
-	}
-	for (const update of plan.updates) {
-		results.push(await updateLabel(check.repo, update.expected));
-	}
+	const results = await applyLabelPlan(runGh, check.repo, plan);
 
 	console.log("\n" + renderApplyResults(check.repo, results));
 	return results.every((result) => result.success) ? 0 : 1;

@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { analyzeLabels, buildApplyPlan, countPlannedChanges, hasCleanRequiredLabels } from "./drift.ts";
-import { createLabel, fetchLabels, parseCommand, renameLabel, resolveRepo, updateLabel } from "./github.ts";
+import { applyLabelPlan, fetchLabels, parseCommand, resolveRepo, type RunGh, setupError } from "./github.ts";
 import { renderApplyPlan, renderApplyResults, renderCheckResult, renderHelp } from "./render.ts";
-import type { ApplyOperationResult, LabelCheckResult } from "./types.ts";
+import type { LabelCheckResult } from "./types.ts";
 
 type CheckContext = {
 	repo: string;
@@ -13,29 +13,26 @@ function publish(pi: ExtensionAPI, content: string): void {
 	pi.sendMessage({ customType: "pac-setup-workflows", content, display: true }, { triggerTurn: false });
 }
 
-function setupError(message: string): string {
-	return [
-		"Could not inspect GitHub labels.",
-		"",
-		"Prerequisites:",
-		"- Run inside a GitHub repository or pass `--repo owner/repo`.",
-		"- Install GitHub CLI (`gh`).",
-		"- Authenticate with `gh auth login`.",
-		"",
-		"Details:",
-		message,
-	].join("\n");
+function ghFor(pi: ExtensionAPI): RunGh {
+	return async (args) => {
+		const result = await pi.exec("gh", args, { timeout: 30_000 });
+		if (result.code !== 0) {
+			const output = [result.stderr.trim(), result.stdout.trim()].filter(Boolean).join("\n");
+			return { ok: false, error: output || `gh ${args.join(" ")} failed with exit code ${result.code}` };
+		}
+		return { ok: true, value: result.stdout };
+	};
 }
 
 async function checkLabels(pi: ExtensionAPI, ctx: ExtensionCommandContext, repoArg?: string): Promise<CheckContext | undefined> {
-	const resolved = await resolveRepo(pi, repoArg);
+	const resolved = await resolveRepo(ghFor(pi), repoArg);
 	if (!resolved.ok) {
 		publish(pi, setupError(resolved.error));
 		ctx.ui.notify("Could not resolve GitHub repository", "error");
 		return;
 	}
 
-	const labels = await fetchLabels(pi, resolved.value);
+	const labels = await fetchLabels(ghFor(pi), resolved.value);
 	if (!labels.ok) {
 		publish(pi, setupError(labels.error));
 		ctx.ui.notify("Could not read GitHub labels", "error");
@@ -90,17 +87,7 @@ async function applyLabels(pi: ExtensionAPI, ctx: ExtensionCommandContext, repoA
 		return;
 	}
 
-	const results: ApplyOperationResult[] = [];
-	for (const rename of plan.renames) {
-		results.push(await renameLabel(pi, check.repo, rename.mapping.legacy, rename.expected));
-	}
-	for (const create of plan.creates) {
-		results.push(await createLabel(pi, check.repo, create));
-	}
-	for (const update of plan.updates) {
-		results.push(await updateLabel(pi, check.repo, update.expected));
-	}
-
+	const results = await applyLabelPlan(ghFor(pi), check.repo, plan);
 	publish(pi, renderApplyResults(check.repo, results));
 	ctx.ui.notify(results.every((result) => result.success) ? "Pac workflow label apply finished" : "Some label operations failed", results.every((result) => result.success) ? "info" : "error");
 
