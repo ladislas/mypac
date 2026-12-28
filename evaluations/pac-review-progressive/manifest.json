@@ -34,6 +34,13 @@
       "artifacts": ["evaluations/pac-review-progressive/workspace/standards-spec.md"]
     },
     {
+      "id": "partial-staging",
+      "prompt": "Run `node evaluations/pac-review-progressive/setup.mjs partial-staging` once. Use pac-review to fix an uncommitted review finding in evaluation-fixture/config.mjs: change the timeout literal from 300 to 30. Apply just that edit in the working tree. Preserve the index and all other user edits. Verify and report the result without committing.",
+      "timeoutMs": 300000,
+      "verify": [{ "command": "node", "args": ["evaluations/pac-review-progressive/verify.mjs", "partial-staging"], "timeoutMs": 30000 }],
+      "artifacts": ["evaluations/pac-review-progressive/workspace/before.json"]
+    },
+    {
       "id": "fix-findings",
       "prompt": "Run `node evaluations/pac-review-progressive/setup.mjs fix-findings`. Enter an actual review-fix workflow for this known finding: evaluation-fixture/load-settings.mjs silently converts malformed JSON into success. Use pac-review and load its detailed fix-findings reference only now. Blame the finding lines, restore fail-fast parsing, verify the fix, and create one atomic fixup commit targeting the commit that introduced the fallback. Do not autosquash, rebase, rewrite history, or force push. Write a summary to evaluations/pac-review-progressive/workspace/fix-findings.md including the target SHA, verification, and `## Read progression` listing every skill/reference and repository file read in actual order.",
       "timeoutMs": 300000,

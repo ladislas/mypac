@@ -45,6 +45,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Evaluate working-tree-only review fixes against a disposable partially staged Git fixture, including unrelated user edits. ([#591](https://github.com/ladislas/mypac/issues/591))
 - Keep hook reconciliation tests from downloading `hk`: reuse the installed mise pin, with time limits and install guidance when it is missing.
 - Clear stale provider quotas on model changes and ignore out-of-order refreshes or responses from a closed footer, without changing the custom footer layout. ([#575](https://github.com/ladislas/mypac/issues/575))
 - Keep literal leading `@` in `/context` skill-read tracking so reading a different file no longer marks the similarly named skill as loaded. ([#572](https://github.com/ladislas/mypac/issues/572))

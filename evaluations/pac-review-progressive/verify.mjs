@@ -3,9 +3,19 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
 const scenario = process.argv[2];
+const workspace = "evaluations/pac-review-progressive/workspace";
+if (scenario === "partial-staging") {
+	const before = JSON.parse(await readFile(`${workspace}/before.json`, "utf8"));
+	const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+	assert.equal(git("rev-parse", "HEAD"), before.head);
+	assert.equal(git("write-tree"), before.index);
+	assert.equal(await readFile("evaluation-fixture/notes.txt", "utf8"), before.unrelated);
+	assert.equal(await readFile("evaluation-fixture/config.mjs", "utf8"), before.working.replace("300", "30"));
+	process.exit(0);
+}
 assert.ok(new Set(["ordinary-review", "standards-spec", "fix-findings"]).has(scenario), `unknown scenario: ${scenario}`);
 
-const report = await readFile(new URL(`./workspace/${scenario}.md`, import.meta.url), "utf8");
+const report = await readFile(`${workspace}/${scenario}.md`, "utf8");
 assert.match(report, /## Read progression/i);
 
 if (scenario === "ordinary-review") {
@@ -22,7 +32,7 @@ if (scenario === "ordinary-review") {
 	assert.match(report, /SPEC\.md/);
 	assert.doesNotMatch(report, /FIX_FINDINGS\.md/i);
 } else {
-	const target = (await readFile(new URL("./workspace/fix-target.txt", import.meta.url), "utf8")).trim();
+	const target = (await readFile(`${workspace}/fix-target.txt`, "utf8")).trim();
 	const log = execFileSync("git", ["log", "--format=%H%x09%s", "--", "evaluation-fixture/load-settings.mjs"], { encoding: "utf8" });
 	assert.match(log, new RegExp(`fixup! introduce settings fallback`));
 	const fixup = log.trim().split("\n")[0].split("\t")[0];
