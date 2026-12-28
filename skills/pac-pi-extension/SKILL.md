@@ -50,8 +50,8 @@ The broken layout looks perfectly reasonable. That is why this skill exists.
 Use a top-level entrypoint file only when the extension fits entirely in one file and has no helpers or tests:
 
 ```text
-extensions/answer.ts
-extensions/answer.js
+extensions/example.ts
+extensions/example.js
 ```
 
 ### Multi-file extension (default for anything non-trivial)

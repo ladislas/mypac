@@ -10,7 +10,7 @@ metadata:
 
 # Code Review
 
-Use this skill for defect-oriented code review, including `/review-start` sessions.
+Use this skill for defect-oriented code review.
 
 ## Resolve the target and inspect the diff first
 

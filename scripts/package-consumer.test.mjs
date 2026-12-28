@@ -12,8 +12,8 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sourcePackageJson = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
 const hostDependencies = sourcePackageJson.peerDependencies;
 const expectedExtensions = [
-	"answer", "ask", "compact-verification-output", "context", "footer", "ghi", "headroom", "notify",
-	"pac-setup-workflows", "pac-worktree", "personas", "review", "session-breakdown", "session-names", "shared-append-system",
+	"compact-verification-output", "context", "footer", "headroom", "notify",
+	"pac-setup-workflows", "pac-worktree", "personas", "session-breakdown", "session-names", "shared-append-system",
 	"slidedeck", "undo", "uv", "whimsical",
 ];
 const expectedSkills = [
@@ -96,6 +96,15 @@ before(async () => {
 
 after(async () => {
 	await rm(fixtureRoot, { recursive: true, force: true });
+});
+
+test("clean consumer install does not register retired commands or shortcuts", async () => {
+	const loader = await createLoader(installedPackageDir);
+	const { extensions } = loader.getExtensions();
+	for (const name of ["answer", "ask", "review-start", "review-end", "ghi"]) {
+		assert.ok(extensions.every((extension) => !extension.commands.has(name)), `/${name} is still registered`);
+	}
+	assert.ok(extensions.every((extension) => !extension.shortcuts.has("ctrl+.")));
 });
 
 test("clean consumer install discovers every packaged Pi resource", async () => {

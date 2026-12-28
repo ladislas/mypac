@@ -17,7 +17,7 @@ Use exact `provider/model` IDs in active evaluation profiles. With the current P
 
 | Work | Model | Thinking |
 | --- | --- | --- |
-| Routine extraction, smoke tests, and basic evaluations | `openai-codex/gpt-6-luna` | `off` (lowest supported) |
+| Smoke tests and basic evaluations | `openai-codex/gpt-6-luna` | `off` (lowest supported) |
 | Mixed workflow evaluations | `openai-codex/gpt-6-luna` | `medium` |
 | Targeted evaluation of a demonstrated reasoning gap | `openai-codex/gpt-6.2-sol` | `medium` |
 

@@ -58,9 +58,8 @@ mise run pi
 | `/pac-grill-with-docs` | Refine issue-backed work and preserve decisions |
 | `/pac-to-prd` | Turn context into a product requirements document |
 | `/pac-to-issues` | Split an agreed plan into implementation issues |
-| `/review-start` | Review code changes from inside Pi |
 
-The [asset catalog](docs/catalog.md) lists every available command and resource.
+Ask Pi to review code or create a GitHub issue in plain language. The [asset catalog](docs/catalog.md) lists available commands and skills.
 
 ## Documentation
 

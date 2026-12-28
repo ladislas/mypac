@@ -1,6 +1,6 @@
 ---
 name: pac-github-issue-create
-description: "Create a GitHub issue in the current repository with gh. Use when the user wants to capture work as an issue from Pi or through the /ghi command."
+description: "Create a GitHub issue in the current repository with gh. Use when the user asks to capture work as a GitHub issue from Pi."
 license: MIT
 compatibility: Git repository; gh CLI required.
 metadata:
@@ -123,7 +123,7 @@ Turn the provided note into a useful GitHub issue with:
 
 Only when the request clearly requires a parent, sub-issue, or dependency relationship (for example, “make this a sub-issue of #12,” “blocked by #42,” or “blocks #42”), read and follow [LINKING.md](LINKING.md) after drafting the issue.
 
-Do not read `LINKING.md` for an ordinary standalone issue. It is a conditional continuation of this creation workflow, not a separate interactive `/ghi link` command.
+Do not read `LINKING.md` for an ordinary standalone issue. It is a conditional continuation of issue creation.
 
 ## Constraints
 

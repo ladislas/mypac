@@ -281,7 +281,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 for (const [mode, exposure, expectedCalls] of [
   ["normal", "direct", 2], ["normal", "codemode", 1],
-  ["ask", "direct", 0], ["ask", "codemode", 0], ["eval", "direct", 0],
+  ["eval", "direct", 0],
 ]) {
   test(`delayed MCP actual calls: ${mode} with ${exposure} exposure`, async (t) => {
     const { directory, agentDirectory, calls } = await delayedMcpFixture(t, exposure);
@@ -295,14 +295,12 @@ for (const [mode, exposure, expectedCalls] of [
     if (mode !== "eval") {
       args.splice(args.indexOf("--no-extensions"), 1);
       args[args.indexOf("--tools") + 1] = "+codemode";
-      args.push("--extension", fileURLToPath(new URL("../extensions/ask/index.ts", import.meta.url)));
     }
     const client = new RpcClient({ cliPath: invocation.args[0], cwd: directory,
       env: { ...process.env, PI_CODING_AGENT_DIR: agentDirectory }, args: [...args, "--offline", "--no-session"],
     });
     try {
       await client.start();
-      if (mode === "ask") assert.equal(await client.prompt("/ask"), "handled");
       await client.promptAndWait("Run fixture", [], 10000);
       const results = (await client.getMessages()).filter(({ role }) => role === "toolResult");
       assert.deepEqual(results.map(({ toolName, isError }) => [toolName, isError]), [

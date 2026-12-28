@@ -7,37 +7,6 @@
 schema_version: 4
 checkpoint_label: pac:upstream-checkpoint
 local_artifacts:
-  - id: pi-extension-answer
-    title: Answer extension
-    kind: extension
-    local:
-      paths:
-        - extensions/answer/
-    upstream_refs:
-      - id: agent-stuff-answer-extension
-        role: source_adaptation
-        status: active
-        sync_policy: targeted
-        repo: https://github.com/mitsuhiko/agent-stuff
-        ref: main
-        paths:
-          - extensions/answer.ts
-        attribution:
-          upstream: mitsuhiko/agent-stuff/extensions/answer.ts
-          license: Review upstream repository before copying new code.
-          notes: Local extension may be split into helper modules and tests to satisfy mypac extension layout rules.
-        last_reviewed:
-          upstream_commit: ab79f98104bcd3c6a7c5491e609f6d6700a7414d
-          checkpoint_issue: https://github.com/ladislas/mypac/issues/227
-          reviewed_at: 2026-05-20T06:57:03Z
-          notes: "Baseline accepted from upstream checkpoint #227."
-    attribution:
-      upstream: mitsuhiko/agent-stuff
-      license: Review upstream repository before copying new code.
-      notes: Registry carries the source credit; README gives broad credit.
-    known_divergence:
-      - Local extension layout may differ from upstream single-file extension layout.
-
   - id: pi-extension-multi-edit
     title: Multi-edit extension
     kind: extension
@@ -166,57 +135,6 @@ local_artifacts:
       notes: Registry carries the source credit; README gives broad credit.
     known_divergence:
       - Local extension layout may differ from upstream single-file extension layout.
-
-  - id: pi-extension-review
-    title: Review extension
-    kind: extension
-    local:
-      paths:
-        - extensions/review/
-    upstream_refs:
-      - id: agent-stuff-review-original-extension
-        role: original_provenance
-        status: historical
-        sync_policy: provenance_only
-        repo: https://github.com/mitsuhiko/agent-stuff
-        ref: main
-        paths:
-          - extensions/review.ts
-        attribution:
-          upstream: mitsuhiko/agent-stuff/extensions/review.ts
-          license: Review upstream repository before copying new code.
-          notes: Original provenance for the review extension idea and earlier local fork.
-        last_reviewed:
-          upstream_commit: ab79f98104bcd3c6a7c5491e609f6d6700a7414d
-          checkpoint_issue: https://github.com/ladislas/mypac/issues/227
-          reviewed_at: 2026-05-20T06:57:03Z
-          notes: "Baseline accepted from upstream checkpoint #227."
-      - id: pi-review-current-reference-extension
-        role: current_reference
-        status: active
-        sync_policy: targeted
-        repo: https://github.com/earendil-works/pi-review
-        ref: main
-        paths:
-          - review.ts
-        attribution:
-          upstream: earendil-works/pi-review/review.ts
-          license: Review upstream repository before copying new code.
-          notes: "Per #117, this is the newer reference source for concrete prompt, rubric, bugfix, and robustness changes."
-        last_reviewed:
-          upstream_commit: ed6db501d09a3a72ac5ab8ca604effa0ddcb65d5
-          checkpoint_issue: https://github.com/ladislas/mypac/issues/227
-          reviewed_at: 2026-05-20T06:57:03Z
-          notes: "Baseline accepted from upstream checkpoint #227."
-    attribution:
-      upstream: mitsuhiko/agent-stuff and earendil-works/pi-review
-      license: Review each upstream repository before copying new code or text.
-      notes: Local implementation adapts review extension behavior to mypac conventions.
-    known_divergence:
-      - Local extension layout and supported review modes differ from upstream.
-    do_not_chase:
-      - "Per #118 and PR #190, do not chase wholesale feature parity with upstream review implementations."
-      - Missing upstream loop-fixing, custom-persistence, broad local-changes review, or other removed complexity is intentional unless a concrete prompt, rubric, bugfix, or robustness change is identified.
 
   - id: pi-theme-nightowl
     title: Night Owl theme
@@ -374,7 +292,7 @@ local_artifacts:
       notes: Local skill adapts upstream Standards and Spec review axes to mypac's default review workflow.
     known_divergence:
       - Local Standards + Spec review is optional and separate from the default pac-review defect-oriented pass.
-      - Local summaries preserve default, Standards, and Spec findings as separate sections for /review-end handoff.
+      - Local reports preserve default, Standards, and Spec findings as separate sections.
     do_not_chase:
       - "Per #255, do not replace the default pac-review rubric with the upstream two-axis review structure."
       - "Do not add mandatory UI presets or sub-agent support unless a concrete local need is identified."
