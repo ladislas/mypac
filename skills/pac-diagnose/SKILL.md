@@ -101,28 +101,24 @@ Tag every temporary debug log with a unique prefix such as `[DEBUG-a4f2]`. Clean
 
 For performance regressions, logs are usually the wrong tool. Establish a baseline measurement first using the repo's timing harness, profiler, query plan, or `performance.now()`-style instrumentation. Then bisect or compare configurations. Measure first, fix second.
 
-## Phase 5 — Fix and regression-test
+## Phase 5 — Fix and verify
 
-Write the regression test **before the fix**, but only if there is a **correct seam** for it.
+After reproducing the failure and isolating its cause, use [pac-tdd](../pac-tdd/SKILL.md) to choose verification **before the fix**. A correct test seam determines where a regression test belongs, not whether to add one.
 
 A correct seam exercises the **real bug pattern** as it occurs at the call site. If the only available seam is too shallow — for example, a single-caller unit test when the bug requires multiple callers, or a helper test that cannot replicate the triggering chain — the regression test gives false confidence.
 
-If no correct seam exists, that is itself a finding. Note it. The architecture is preventing the bug from being locked down. Flag this for Phase 6.
+- Reuse an existing test that fails for the diagnosed reason.
+- If new durable coverage is warranted, turn the minimized repro into a test at a correct seam and watch it fail for that reason.
+- For a one-off probe, record the failing reproduction. If no correct test seam exists, flag that limitation for Phase 6 rather than adding a shallow test.
 
-If a correct seam exists:
-
-1. Turn the minimized repro into a failing test at that seam.
-2. Watch it fail.
-3. Apply the minimal fix.
-4. Watch the test pass.
-5. Re-run the Phase 1 feedback loop against the original, un-minimized scenario.
+Apply the minimal fix. Verify the selected test or probe now passes and rerun the Phase 1 feedback loop on the original, un-minimized scenario.
 
 ## Phase 6 — Cleanup and post-mortem
 
 Required before declaring done:
 
 - [ ] Original repro no longer reproduces.
-- [ ] Regression test passes, or absence of a correct seam is documented.
+- [ ] Report the chosen verification, why it suffices, the before/after results and any missing test seam.
 - [ ] All `[DEBUG-...]` instrumentation is removed.
 - [ ] Throwaway prototypes are deleted or moved to a clearly marked debug location if they must remain temporarily.
 - [ ] The hypothesis that turned out correct is stated in the final summary, commit message, or PR notes.

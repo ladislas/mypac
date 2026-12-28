@@ -59,7 +59,7 @@ Verify every change. Choose proportionate evidence for the outcome:
 - "Refactor X" → "Run existing behavior checks before and after"
 - "Remove a command" → "Probe the built app for stale registrations; keep testing discovery"
 - "Add validation" → "For a new rejection rule, write a failing invalid-input test, make it pass, then refactor"
-- "Fix the bug" → "Reproduce it and verify the fix. Reuse an existing failure or add a failing regression test for a lasting coverage gap"
+- "Fix the bug" → "Reproduce it, isolate the cause and verify the fix. Replay the probe, reuse a failing test or add one for a lasting coverage gap"
 
 For multi-step tasks, state a brief plan:
 

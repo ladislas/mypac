@@ -16,7 +16,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
-- Choose existing checks, one-off probes or permanent regression tests in `pac-tdd` based on lasting risk. Keep red-green-refactor for new coverage.
+- Choose existing checks, one-off probes or permanent regression tests in `pac-tdd` and `pac-diagnose` based on lasting risk. Keep red-green-refactor for new coverage.
 
 - Use short numeric branch names for new mypac issues and repository-isolated Worktrunk paths for any new checkout of a short-format issue branch. Preserve existing worktree paths, branch names and local commits. ([#583](https://github.com/ladislas/mypac/issues/583))
 
