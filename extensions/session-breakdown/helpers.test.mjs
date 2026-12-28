@@ -479,7 +479,7 @@ test("analyzeSessionDirectory marks aborted scans", async () => {
 	assert.equal(report.aborted, true);
 });
 
-test("formatBreakdownReport summarizes totals without raw message content", async () => {
+test("formatBreakdownReport renders a missing session directory", async () => {
 	const report = await analyzeSessionDirectory({
 		root: join(tmpdir(), `missing-session-breakdown-${Date.now()}`),
 		now: day("2026-05-22T12:00:00.000Z"),
@@ -488,7 +488,6 @@ test("formatBreakdownReport summarizes totals without raw message content", asyn
 	assert.match(text, /Pi session breakdown/);
 	assert.match(text, /Last 7 days/);
 	assert.match(text, /No session files found/);
-	assert.doesNotMatch(text, /hello from fixture|assistant response from fixture/i);
 });
 
 test("formatBreakdownReport abbreviates Windows-style paths", async () => {

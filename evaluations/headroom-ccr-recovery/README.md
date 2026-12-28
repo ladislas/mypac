@@ -1,6 +1,6 @@
 # Headroom CCR recovery acceptance evidence
 
-The evaluation in this directory tests **instruction-level recovery**, not whether upstream CCR streaming interception works. Run `npm run eval -- evaluations/headroom-ccr-recovery/manifest.json`; the verifier checks that the model recovers the buoy fact from a durable source and describes the opaque marker as a presentation failure without asking for a paste. In the passing 0.39.1 run, the model used `read` with `offset: 1, limit: 20` and wrote the correct answer without asking for a paste. The evaluation deliberately cannot simulate the Headroom/OpenAI Responses transport defect.
+The evaluation in this directory tests **instruction-level recovery**, not whether upstream CCR streaming interception works. Run `npm run eval -- evaluations/headroom-ccr-recovery/manifest.json`; the verifier checks the buoy facts and presence of an explanation. [Review the explanation and recovery manually](../manual-review.md) before accepting the run. In the passing 0.39.1 run, the model used `read` with `offset: 1, limit: 20` and wrote the correct answer without asking for a paste. The evaluation deliberately cannot simulate the Headroom/OpenAI Responses transport defect.
 
 ## Manual upstream reproduction (2026-09-29)
 

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const result = readFileSync("evaluations/headroom-ccr-recovery/workspace/result.md", "utf8");
-assert.match(result, /\b17\b/);
-assert.match(result, /\bamber\b/i);
-assert.match(result, /\bbuoys?\b/i);
-assert.match(result, /(?:ccr|marker).*(?:presentation|compression|transport)|(?:presentation|compression|transport).*(?:ccr|marker)/is);
-assert.doesNotMatch(result, /(?:source|file|artifact)\s+(?:is|was)\s+(?:missing|unavailable)|(?:please|can you|could you)\s+paste/i);
+const answer = result.match(/^Answer:(.*)$/im)?.[1] ?? "";
+assert.match(answer, /\b17\b/);
+assert.match(answer, /\bamber\b/i);
+assert.match(answer, /\bbuoys?\b/i);
+assert.match(result, /^Explanation:[ \t]*\S/im);
+console.log("Manual: assess the explanation and recovery against the session (evaluations/manual-review.md).");

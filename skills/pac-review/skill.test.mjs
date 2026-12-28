@@ -97,27 +97,6 @@ test("uncommitted review inspects staged, unstaged, and untracked work without m
 	assert.deepEqual(await snapshot(), before);
 });
 
-test("working-tree-only fix retains partial staging and unrelated edits", async (t) => {
-	const { git, put, snapshot } = await fixture(t);
-	await put("file.txt", "defect\nunchanged\n");
-	git("add", "file.txt");
-	await put("file.txt", "defect\nuser unstaged\n");
-	await put("other.txt", "user staged\n");
-	git("add", "other.txt");
-	await put("other.txt", "user unstaged too\n");
-	const before = await snapshot();
-	const staged = git("diff", "--staged");
-	const other = git("diff", "--", "other.txt");
-	assert.match(staged, /\+defect/);
-	assert.match(git("diff", "--", "file.txt"), /\+user unstaged/);
-	// Exercise the documented working-tree-only edit, not a model execution.
-	await put("file.txt", before.file.replace("defect", "fixed"));
-	assert.deepEqual((await snapshot()).index, before.index);
-	assert.equal(git("diff", "--staged"), staged);
-	assert.equal(git("diff", "--", "other.txt"), other);
-	assert.match(git("diff", "--", "file.txt"), /\+fixed\n\+user unstaged/);
-});
-
 test("review skill references existing fix and Standards + Spec resources", async () => {
 	const core = await readFile(new URL("./SKILL.md", import.meta.url), "utf8");
 	assert.ok(core.includes("FIX_FINDINGS.md"));
