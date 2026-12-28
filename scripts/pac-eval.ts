@@ -1,8 +1,8 @@
 #!/usr/bin/env -S node --experimental-strip-types
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -495,18 +495,20 @@ function safeChildEnvironment(
 }
 
 async function prepareIsolatedUserState(
-  runDirectory: string,
+  privateDirectory: string,
   sourceAgentDirectory: string,
 ): Promise<{ homeDirectory: string; agentDirectory: string }> {
-  const homeDirectory = join(runDirectory, "home");
-  const agentDirectory = join(runDirectory, "agent-config");
+  const homeDirectory = join(privateDirectory, "home");
+  const agentDirectory = join(privateDirectory, "agent-config");
   await mkdir(agentDirectory, { recursive: true });
   await mkdir(homeDirectory, { recursive: true });
   await writeFile(join(homeDirectory, ".npmrc"), "");
   for (const file of ["auth.json", "models.json", "models-store.json"]) {
     try {
-      await cp(join(sourceAgentDirectory, file), join(agentDirectory, file));
-    } catch { /* Optional Pi authentication/catalog files may be absent. */ }
+      await copyFile(join(sourceAgentDirectory, file), join(agentDirectory, file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
   }
   return { homeDirectory, agentDirectory };
 }
@@ -629,6 +631,37 @@ async function executeRun(
   packageSha: string | undefined,
   dependencies: EvaluationDependencies,
 ): Promise<RunResult> {
+  const temporaryRoot = resolve(tmpdir());
+  if (inside(await realpath(temporaryRoot), await realpath(manifest.outputDirectory))) {
+    throw new Error("Temporary directory must be outside evaluation output");
+  }
+  const privateDirectory = await mkdtemp(join(temporaryRoot, "pac-eval-"));
+  const disposable = [privateDirectory];
+  const failures: unknown[] = [];
+  try {
+    return await executeIsolatedRun(manifest, matrixRun, baseSha, packageSha, dependencies, privateDirectory, disposable);
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  } finally {
+    const cleanup = await Promise.allSettled(disposable.map(path => rm(path, { recursive: true, force: true })));
+    const errors = cleanup.filter(item => item.status === "rejected").map(item => item.reason);
+    if (errors.length) {
+      failures.push(...errors);
+      throw new AggregateError(failures, `Evaluation cleanup failed: ${failures.join("; ")}`);
+    }
+  }
+}
+
+async function executeIsolatedRun(
+  manifest: EvalManifest,
+  matrixRun: MatrixRun,
+  baseSha: string,
+  packageSha: string | undefined,
+  dependencies: EvaluationDependencies,
+  privateDirectory: string,
+  disposable: string[],
+): Promise<RunResult> {
   const { scenario, profile } = matrixRun;
   const runRelative = join("runs", scenario.id, profile.id);
   const runDirectory = join(manifest.outputDirectory, runRelative);
@@ -637,7 +670,7 @@ async function executeRun(
   const sourceAgentDirectory = resolve(
     dependencies.agentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"),
   );
-  const { homeDirectory, agentDirectory } = await prepareIsolatedUserState(runDirectory, sourceAgentDirectory);
+  const { homeDirectory, agentDirectory } = await prepareIsolatedUserState(privateDirectory, sourceAgentDirectory);
   const childEnvironment = safeChildEnvironment(homeDirectory, agentDirectory, dependencies.environment);
   const startedAt = new Date().toISOString();
   await mkdir(runDirectory, { recursive: true });
@@ -654,9 +687,11 @@ async function executeRun(
   let artifacts: string[] = [];
 
   try {
+    disposable.push(repositoryDirectory);
     await cloneAt(manifest.repository.path, baseSha, repositoryDirectory);
     if (profile.package && packageSha) {
       packageDirectory = join(runDirectory, "package");
+      disposable.push(packageDirectory);
       await cloneAt(profile.package.path, packageSha, packageDirectory);
     }
     await mkdir(sessionDirectory, { recursive: true });
@@ -796,10 +831,6 @@ async function executeRun(
     ...(error ? { error } : {}),
   };
   await writeFile(join(runDirectory, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
-  await rm(repositoryDirectory, { recursive: true, force: true });
-  if (packageDirectory) await rm(packageDirectory, { recursive: true, force: true });
-  await rm(homeDirectory, { recursive: true, force: true });
-  await rm(agentDirectory, { recursive: true, force: true });
   return result;
 }
 
