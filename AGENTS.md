@@ -73,15 +73,10 @@ This synchronization policy does not prohibit the intentional final `--no-ff` me
 
 Branches follow the pattern: `<firstname>/<type>/<topic-more_info>`
 
-For work that originates from a GitHub issue, include the issue number in the topic:
-
-```text
-<firstname>/<type>/<issue-number>-<topic-more_info>
-```
+For new issue-backed branches in mypac, use `<firstname>/<type>/<issue-number>` (for example, `ladislas/feature/85`). Reuse existing issue branches, including legacy names with a `-topic` or `_topic` suffix; do not rename them.
 
 - Types: `feature`, `release`, `bugfix`
 - Non-issue example: `ladislas/feature/dark-mode_ui`
-- Issue-backed example: `ladislas/feature/85-worktrunk_issue_worktrees`
 
 Always create a branch — keep `main` clean.
 

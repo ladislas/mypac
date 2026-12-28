@@ -1,71 +1,50 @@
-# Pac worktree
+# pac-worktree
 
-Worktrunk-backed Pi shortcuts for this repository. Worktrunk owns worktree lifecycle and hooks; the extension does not implement raw Git worktree management.
+Open parallel Pi workspaces in new iTerm windows. Worktrunk owns worktrees and setup hooks. Pi owns persisted conversations. The original Pi session keeps its directory and editor.
 
 ## Commands
 
+| Command | Opens |
+| --- | --- |
+| `/pac-worktree` | Issue / PR / Scratch / Branch / Open / List / Status menu |
+| `/pac-worktree 577` | Issue or PR from the current GitHub repository |
+| `/pac-worktree pr 578` | Explicit PR number (or PR URL) |
+| `/pac-worktree https://github.com/ladislas/mypac/issues/577` | Issue or PR matching the URL; other repositories are rejected |
+| `/pac-worktree 577 --type bugfix` | Issue; choose `feature`, `bugfix`, or `release` for a new branch |
+| `/pac-worktree scratch [short-name]` | Fresh, unpublished experiment from the latest remote default branch |
+| `/pac-worktree branch <name>` | Explicit branch workspace |
+| `/pac-worktree open` | Existing Worktrunk workspace, selected by branch, path and status |
+| `/pac-worktree list` or `status` | Read-only Worktrunk summary |
+
+New issue workspaces use `ladislas/<type>/<issue-number>`. Scratch names use `ladislas/feature/scratch-<name>`; omit the name to generate one. Scratch requires an authoritative default on `origin` (or the sole configured remote) and refuses an already-used name. Worktrunk creates paths for short-format issue branches and scratch branches under `<primary-repo-path>.worktrees/`, with basenames like `ladislas-feature-577`. This includes new checkouts of existing local or published short-format branches. Existing worktrees keep their actual paths and legacy branch names keep the configured Worktrunk layout.
+
+Issue numbers match exact numeric or legacy `-topic`/`_topic` branch names and explicit GitHub branch or PR associations, not titles. If several branches match, select one with `branch <name>` or use the PR directly. Same-repository PRs use their exact head ref; a remote-only head is fetched and checked out as a tracking branch. Fork PRs aren't supported. Existing local branches are never reset, merged, rebased or fast-forwarded by the launcher; it reports differences from published heads instead.
+
+## Start or restore a Pi session
+
+A new issue or PR worktree starts with an **editable, unsent** `/pac-lwot <canonical URL>` draft. New scratch and ordinary branch worktrees start with a blank editor. Existing worktrees start blank if they have no history. Otherwise, choose to continue the most recent session, pick a previous session, or start a new one.
+
+Skip the reopen question by appending `--continue`, `--resume`, or `--new` to an issue/PR target, `branch <name>` or `open` (for example, `/pac-worktree open --resume`). Newly created worktrees always start fresh. The native `--resume` picker starts on sessions for the selected directory; don't switch it to all projects unless you intend to change directories. Avoid opening a session that's already running elsewhere: the pinned Pi runtime doesn't expose a session-use lock. Closing a window leaves the worktree and persisted history in place; it doesn't save unsent editor text or resume interrupted requests.
+
+## Submit in one step
+
+`/pac-lwot-worktree 577` opens a **fresh** conversation in the selected workspace and submits `/pac-lwot` once instead of preparing a draft. You can paste a quoted multiline handoff:
+
 ```text
-/pac-worktree
-/pac-worktree 550
-/pac-worktree https://github.com/ladislas/mypac/issues/550
-/pac-worktree 550 --type bugfix
-/pac-worktree branch ladislas/feature/experimental
-/pac-worktree list
-/pac-worktree status
+/pac-lwot-worktree "
+https://github.com/ladislas/mypac/issues/577
+Additional context and implementation instructions.
+"
 ```
 
-The bare command offers an Issue / Branch / List / Status menu. Argument completions offer `branch`, `list`, and `status`, plus `--type feature|bugfix|release` for the issue target you enter; they do not suggest a fixed real issue. Command help shows the issue-number/URL syntax. `ls` is an alias for `list`. `/worktree` has been replaced, without a competing compatibility alias.
+This authorizes the submitted `/pac-lwot` workflow under its existing scope and publication contract. `/pac-worktree` does not. The child uses ordinary Pi configuration and project trust; auto-submission stops if the child can't resolve `/pac-lwot` to a prompt template. Nothing is replayed on resume or reload.
 
-## Issue identity and branches
+## Requirements and recovery
 
-Numbers resolve against `gh repo view` in the current repository. GitHub issue URLs must identify that same repository (case-insensitive); cross-repository URLs fail before Worktrunk mutation, without an override.
+Use authenticated `gh` for GitHub targets, Worktrunk for worktree and hook management, and Pi on your shell's `PATH`. Before creating a worktree the extension checks Worktrunk's hook approval state. If approval is required, review with `wt config approvals list`, approve explicitly with `wt config approvals add`, then retry. Setup hooks run normally; the extension never passes `--yes`.
 
-Existing worktrees and local branches are matched only within `<firstname>/<feature|bugfix|release>/<number>-<topic>` (also accepting `_` as the number delimiter), not by the current title. Unrelated branches with numeric path segments are ignored. #550 never matches #5500. A title change or `--type` override does not rename an existing branch. Multiple matches fail with an explicit branch-selection command rather than silently choosing one.
+Launch progress appears above the editor. Each result gets its own transcript entry, without entering model context. Results restore with saved Pi sessions; Pi 1.12.0 does not save a session that has never had a conversation.
 
-New branches follow `ladislas/<type>/<number>-<title-slug>`. The exact GitHub `bug` label defaults to `bugfix`; otherwise the default is `feature`. Use `--type feature|bugfix|release` to override. This is deliberately a mypac naming policy, not a generic repository-policy parser.
+Automatic launch needs macOS and iTerm. If launch fails or is unsupported, the result includes a single shell-safe command to start Pi in the retained worktree with the requested session mode or handoff.
 
-## Setup and trust
-
-Requirements: authenticated `gh`, Git, `wt` with `config approvals list --format=json` support (verified with 0.75.0), and the tools required by project hooks.
-
-Before creating a worktree, the extension checks project command approvals. Unapproved commands are displayed, with instructions to review and explicitly approve them in a terminal:
-
-```sh
-wt config approvals list
-wt config approvals add
-```
-
-Then retry the original command. Unsupported or malformed approval inspection fails closed. The extension never adds approvals or passes `--yes` / `--no-hooks`. Already-approved hooks run normally. Existing worktrees are reused without re-running creation hooks.
-
-Creation uses `wt switch --create --no-cd <branch>` for a new branch, or omits `--create` for an existing local branch. `--no-cd` is intentional: a child process cannot change the original Pi session's directory. Worktrunk still runs hooks. Setup errors are surfaced; a partially created worktree may remain and can be inspected with `wt list`.
-
-In this repository, blocking `pre-start` hooks run `mise trust`, `mise install`, and `npm ci`. The extension does not independently execute setup commands or alter shell integration.
-
-## Parallel Pi launch
-
-After preparation, issue and branch commands open a **new iTerm window**, leaving the original Pi process and directory untouched. Detection requires macOS and `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID`. Other terminals are intentionally unsupported. macOS may ask you to allow terminal automation; denial is recoverable.
-
-A static AppleScript calls iTerm's `create window with default profile command`. The command is passed as an argv value, not interpolated AppleScript or simulated keystrokes. An interactive login zsh changes to the shell-quoted worktree path and replaces itself with Pi. Pi must be on that shell's PATH, with this extension installed/enabled (normally via the mypac package).
-
-For issues, a child-only `PAC_WORKTREE_DRAFT_ISSUE` environment value carries the canonical issue URL. This extension consumes/deletes it on `session_start` and calls `ctx.ui.setEditorText` in TUI mode. The initial draft is `/pac-lwot <issue-url>`: editable, clearable, and **never sent automatically**. Branch launches start with an empty editor. Without this extension in the child, the editor remains empty; copy the issue URL into it yourself.
-
-This uses the pinned Pi **1.2.0** editor API. Its interactive-mode implementation maps `setEditorText` to `editor.setText`; positional CLI prompts instead call `session.prompt`, so the launcher never passes a positional prompt or writes Return. RPC/non-TUI startup never prefills.
-
-## Manual launch and recovery
-
-Unsupported terminals and failed AppleScript launches retain the prepared worktree, report the error, and include a single-line, shell-safe manual command, without Markdown fences or a submitted prompt:
-
-```sh
-wt switch ladislas/feature/550-example -x pi
-```
-
-Worktrunk's `-x` runs Pi in the selected worktree without requiring shell integration. It also makes launch recovery possible without recreating the worktree. `list` and `status` remain read-only.
-
-### Verification references
-
-- [iTerm AppleScript window creation](https://iterm2.com/documentation-scripting.html)
-- [Worktrunk switch: `--no-cd` and `-x`](https://worktrunk.dev/switch/)
-- [Worktrunk approval state](https://worktrunk.dev/config/)
-- Pinned Pi: `dist/core/extensions/types.d.ts` and `dist/modes/interactive/interactive-mode.js` in `@earendil-works/pi-coding-agent@1.2.0`
-
-Worktree removal, merge UX, and terminal-manager frameworks are out of scope.
+For maintainers, run the focused tests with `node --experimental-strip-types --test extensions/pac-worktree/*.test.mjs`. The Worktrunk fixture requires `wt` 0.75.0; on macOS, set `PAC_WORKTREE_TEST_ITERM=1` for the runtime tests to exercise actual iTerm launches with an offline fixture model instead of a terminal harness.

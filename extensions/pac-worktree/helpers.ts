@@ -1,6 +1,6 @@
-export type IssueTarget =
+export type GitHubTarget =
 	| { kind: "number"; number: number }
-	| { kind: "url"; owner: string; repo: string; number: number };
+	| { kind: "url"; owner: string; repo: string; number: number; resource: "issues" | "pull" };
 
 export type WorktrunkListEntry = {
 	branch: string | null;
@@ -35,7 +35,7 @@ export type WorktrunkListEntry = {
 	};
 };
 
-export function parseIssueTarget(input: string): IssueTarget | null {
+export function parseGitHubTarget(input: string): GitHubTarget | null {
 	const value = input.trim();
 	if (!value) return null;
 
@@ -51,36 +51,19 @@ export function parseIssueTarget(input: string): IssueTarget | null {
 	}
 
 	if (url.protocol !== "https:" || url.hostname !== "github.com" || url.port || url.username || url.password) return null;
-	const parts = url.pathname.split("/").filter(Boolean);
-	if (parts.length !== 4 || parts[2] !== "issues" || !/^[1-9]\d*$/.test(parts[3]) || !Number.isSafeInteger(Number(parts[3]))) return null;
-
-	return {
-		kind: "url",
-		owner: parts[0],
-		repo: parts[1],
-		number: Number(parts[3]),
-	};
-}
-
-export function slugifyIssueTitle(title: string): string {
-	return title
-		.toLowerCase()
-		.normalize("NFKD")
-		.replace(/[\u0300-\u036f]/g, "")
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.replace(/-{2,}/g, "-");
+	const match = /^\/([\w.-]+)\/([\w.-]+)\/(issues|pull)\/([1-9]\d*)\/?$/.exec(url.pathname);
+	if (!match || !Number.isSafeInteger(Number(match[4]))) return null;
+	return { kind: "url", owner: match[1], repo: match[2], resource: match[3] === "pull" ? "pull" : "issues", number: Number(match[4]) };
 }
 
 export type BranchType = "feature" | "bugfix" | "release";
 
-export function buildIssueBranch(number: number, title: string, type: BranchType = "feature"): string {
-	const slug = slugifyIssueTitle(title) || `issue-${number}`;
-	return `ladislas/${type}/${number}-${slug}`;
+export function buildIssueBranch(number: number, type: BranchType = "feature"): string {
+	return `ladislas/${type}/${number}`;
 }
 
 export function matchesIssueBranch(branch: string, number: number): boolean {
-	return new RegExp(`^[^/]+/(?:feature|bugfix|release)/${number}[-_][^/]+$`).test(branch);
+	return new RegExp(`^[^/]+/(?:feature|bugfix|release)/${number}(?:[-_][^/]+)?$`).test(branch);
 }
 
 export function manualCommand(branch: string): string {
@@ -88,7 +71,7 @@ export function manualCommand(branch: string): string {
 }
 
 export function parseWorktrunkList(output: string): WorktrunkListEntry[] {
-	const parsed = JSON.parse(output.trim() || "[]") as unknown;
+	const parsed = JSON.parse(output) as unknown;
 	if (!Array.isArray(parsed)) {
 		throw new Error("expected wt list output to be a JSON array");
 	}
@@ -146,35 +129,6 @@ export function findWorktreeByBranch(entries: WorktrunkListEntry[], branch: stri
 	return entries.find((entry) => entry.branch === branch);
 }
 
-export function formatIssueWorktreeSummary(input: {
-	created: boolean;
-	issueNumber: number;
-	issueTitle: string;
-	branch: string;
-	path: string;
-}): string {
-	const status = input.created ? "Created worktree" : "Reusing existing worktree";
-	return [
-		`${status} for #${input.issueNumber}: ${input.issueTitle}`,
-		`Branch: ${input.branch}`,
-		`Path: ${input.path}`,
-		"",
-		"Open Pi:",
-		manualCommand(input.branch),
-	].join("\n");
-}
-
-export function formatBranchWorktreeSummary(input: { created: boolean; branch: string; path: string }): string {
-	const status = input.created ? "Created worktree" : "Reusing existing worktree";
-	return [
-		`${status} for branch: ${input.branch}`,
-		`Path: ${input.path}`,
-		"",
-		"Open Pi:",
-		manualCommand(input.branch),
-	].join("\n");
-}
-
 export function formatWorktreeList(entries: WorktrunkListEntry[]): string {
 	if (entries.length === 0) return "No Worktrunk worktrees found.";
 
@@ -203,7 +157,7 @@ export function formatCurrentWorktreeStatus(entries: WorktrunkListEntry[]): stri
 	].filter(Boolean).join("\n");
 }
 
-function formatRelation(entry: WorktrunkListEntry): string | undefined {
+export function formatRelation(entry: WorktrunkListEntry): string | undefined {
 	if (entry.remote) {
 		const name = [entry.remote.name, entry.remote.branch].filter(Boolean).join("/") || "remote";
 		return `Remote: ${name} (${formatAheadBehind(entry.remote)})`;
@@ -220,7 +174,7 @@ function formatCommit(entry: WorktrunkListEntry): string | undefined {
 	return `Commit: ${[entry.commit.shortSha, entry.commit.message].filter(Boolean).join(" - ")}`;
 }
 
-function formatDirtyState(entry: WorktrunkListEntry): string {
+export function formatDirtyState(entry: WorktrunkListEntry): string {
 	const tree = entry.workingTree;
 	if (!tree) return "Dirty: unknown";
 
