@@ -884,12 +884,12 @@ async function loadManifest(path: string): Promise<EvalManifest> {
 
 async function main(args: string[]): Promise<void> {
   if (args[0] === "--report") {
-    if (!args[1] || args.length > 3) throw new Error("Usage: pac-eval --report <results.json> [report.html]");
+    if (!args[1] || args.length > 3) throw new Error("Usage: npm run eval -- --report <results.json> [report.html]");
     await regenerateEvaluationReport(resolve(args[1]), args[2] ? resolve(args[2]) : undefined);
     return;
   }
   const manifestPath = args.find((arg) => !arg.startsWith("-"));
-  if (!manifestPath) throw new Error("Usage: pac-eval <manifest.json> [--dry-run] | pac-eval --report <results.json> [report.html]");
+  if (!manifestPath) throw new Error("Usage: npm run eval -- <manifest.json> [--dry-run] | npm run eval -- --report <results.json> [report.html]");
   const manifest = await loadManifest(manifestPath);
   if (args.includes("--dry-run")) {
     process.stdout.write(`${JSON.stringify(previewManifest(manifest), null, 2)}\n`);
