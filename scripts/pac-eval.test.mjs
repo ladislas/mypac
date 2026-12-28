@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, readFile, rm, watch, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readdir, readFile, rm, stat, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -416,7 +416,7 @@ async function initializeRepository(path) {
 async function writeFakePi(path) {
   await writeFile(path, `
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 const args = process.argv.slice(2);
@@ -461,8 +461,9 @@ if (process.env.EVIDENCE_MODE) {
 if (process.env.FAKE_TIMEOUT_READY) await writeFile(process.env.FAKE_TIMEOUT_READY, "ready\\n");
 console.log("fake pi stdout", JSON.stringify({
   home: process.env.HOME,
+  privateMode: statSync(join(process.env.HOME, "..")).mode & 0o077,
   agentDirectory: process.env.PI_CODING_AGENT_DIR,
-  authCopied: existsSync(join(process.env.PI_CODING_AGENT_DIR, "auth.json")),
+  copied: ["auth.json", "models.json", "models-store.json"].filter(file => existsSync(join(process.env.PI_CODING_AGENT_DIR, file))),
 }));
 console.error("fake pi stderr");
 if (process.env.FAKE_TIMEOUT === "1") await new Promise((resolve) => setTimeout(resolve, 10_000));
@@ -561,6 +562,61 @@ test("Git evidence capture failures produce a runner error instead of an empty d
   );
 });
 
+for (const mode of ["success", "partial setup", "result write"]) {
+  test(`private Pi state stays outside evidence and is removed after ${mode}`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "pac-eval-private-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const repository = join(directory, "source");
+    await initializeRepository(repository);
+    const fakePi = join(directory, "fake-pi.mjs");
+    await writeFakePi(fakePi);
+    const agentDirectory = join(directory, "original");
+    await mkdir(agentDirectory);
+    const files = ["auth.json", "models.json", "models-store.json"];
+    for (const file of files) {
+      const path = join(agentDirectory, file);
+      if (mode === "partial setup" && file === "models.json") await mkdir(path);
+      else await writeFile(path, "fake-" + file);
+    }
+    const manifest = validManifest(repository, join(directory, "output"));
+    manifest.profiles = [manifest.profiles[0]];
+    const run = join(manifest.outputDirectory, "runs", "narrow-change", "control");
+    if (mode === "result write") await mkdir(join(run, "result.json"), { recursive: true });
+
+    const scratch = join(directory, "scratch");
+    await mkdir(scratch);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = scratch;
+    t.after(() => {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    });
+    const evaluation = runEvaluation(manifest, {
+      agentDirectory,
+      piCommand: { command: process.execPath, leadingArgs: [fakePi] },
+    });
+    if (mode === "partial setup") await assert.rejects(evaluation, /models\.json/);
+    else {
+      if (mode === "result write") await assert.rejects(evaluation, /result\.json/);
+      else assert.equal((await evaluation)[0].status, "passed");
+      const stdout = await readFile(join(run, "stdout.log"), "utf8");
+      const child = JSON.parse(stdout.split("fake pi stdout ")[1]);
+      assert.deepEqual(child.copied, files);
+      assert.equal(child.privateMode, 0);
+      for (const path of [child.home, child.agentDirectory]) {
+        assert.ok(path.startsWith(scratch + "/"), path);
+        await assert.rejects(access(path), { code: "ENOENT" });
+      }
+    }
+    assert.deepEqual(await readdir(scratch), []);
+    for (const file of files) {
+      const path = join(agentDirectory, file);
+      if (mode === "partial setup" && file === "models.json") assert.ok((await stat(path)).isDirectory());
+      else assert.equal(await readFile(path, "utf8"), "fake-" + file);
+    }
+  });
+}
+
 test("execution isolates the checkout, verifies externally, and retains normalized evidence", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pac-eval-run-"));
   const repository = join(directory, "source");
@@ -609,7 +665,7 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
   assert.equal(result.verification[0].status, "passed");
   const stdout = await readFile(join(manifest.outputDirectory, result.paths.stdout), "utf8");
   assert.match(stdout, /fake pi stdout/);
-  assert.match(stdout, /"authCopied":true/);
+  assert.match(stdout, /"copied":\["auth.json"\]/);
   assert.doesNotMatch(stdout, new RegExp(`"home":"${process.env.HOME}"`));
   assert.match(await readFile(join(manifest.outputDirectory, result.paths.stderr), "utf8"), /fake pi stderr/);
   assert.equal(await readFile(join(manifest.outputDirectory, result.artifacts[0]), "utf8"), "artifact\n");
