@@ -606,13 +606,6 @@ export async function collectRunSessionTelemetry(sessionDirectory: string): Prom
   };
 }
 
-function changedFiles(status: string): string[] {
-  return status.split("\n").filter(Boolean).map((line) => {
-    const path = line.slice(3);
-    return path.includes(" -> ") ? path.split(" -> ").at(-1)! : path;
-  }).sort();
-}
-
 function commitSummary(log: string): Array<{ sha: string; subject: string }> {
   return log.split("\n").filter(Boolean).map((line) => {
     const separator = line.indexOf("\t");
@@ -685,6 +678,7 @@ async function executeIsolatedRun(
   let packageDirectory: string | undefined;
   let verification: RunResult["verification"] = [];
   let gitStatus = "";
+  let changedFiles: string[] = [];
   let diff = "";
   let commits = "";
   let diffPath = "";
@@ -747,6 +741,8 @@ async function executeIsolatedRun(
     gitStatus = await requireGitOutput(repositoryDirectory, ["status", "--porcelain=v1"], "cannot capture Git status");
     await requireGit(repositoryDirectory, ["add", "--intent-to-add", "--all"], "cannot include untracked files in retained diff");
     diff = await requireGitOutput(repositoryDirectory, ["diff", "--binary", baseSha], "cannot capture retained diff");
+    const names = await requireGitOutput(repositoryDirectory, ["diff", "--name-only", "-z", baseSha], "cannot list changed files");
+    changedFiles = names.split("\0").filter(Boolean).sort();
     await requireGit(repositoryDirectory, ["reset", "--quiet"], "cannot restore Git index after evidence capture");
     commits = await requireGitOutput(
       repositoryDirectory,
@@ -819,7 +815,7 @@ async function executeIsolatedRun(
     verification,
     git: {
       status: gitStatus,
-      changedFiles: changedFiles(gitStatus),
+      changedFiles,
       commits: commitSummary(commits),
       diffPath,
       commitsPath,

@@ -447,7 +447,9 @@ if (process.env.EVIDENCE_MODE) {
     execFileSync("git", ["add", "staged.txt"]);
   }
   if (process.env.EVIDENCE_MODE === "mixed") {
+    await writeFile("README.md", "unstaged change\\n");
     await writeFile("committed.txt", "committed and uncommitted change\\n");
+    await writeFile(" odd -> name\\n雪.txt ", "untracked change\\n");
   }
   if (process.env.EVIDENCE_MODE === "untracked") {
     await writeFile("untracked.txt", "untracked change\\n");
@@ -520,7 +522,7 @@ test("retained diff covers committed, uncommitted, mixed, untracked, and no-chan
   const cases = [
     {
       mode: "committed-only",
-      changedFiles: [],
+      changedFiles: ["committed.txt"],
       commits: ["committed evidence"],
       evidence: [/committed change/],
     },
@@ -532,9 +534,9 @@ test("retained diff covers committed, uncommitted, mixed, untracked, and no-chan
     },
     {
       mode: "mixed",
-      changedFiles: ["committed.txt"],
+      changedFiles: [" odd -> name\n雪.txt ", "README.md", "committed.txt"],
       commits: ["committed evidence"],
-      evidence: [/committed and uncommitted change/],
+      evidence: [/committed and uncommitted change/, /unstaged change/, /untracked change/],
     },
     {
       mode: "untracked",
