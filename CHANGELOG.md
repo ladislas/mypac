@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
+- Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
+
 - Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
 
 - Document how to enable Pi's native Code Mode as a personal default while retaining direct tool calls and a per-invocation opt-out. Mypac does not change package consumers' settings. ([#585](https://github.com/ladislas/mypac/issues/585))
