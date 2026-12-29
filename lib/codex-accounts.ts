@@ -6,9 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { AuthInteraction } from "@earendil-works/pi-ai";
 import { getAgentDir, ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
+import { openCodexSession, type SessionOptions } from "./codex-session.ts";
 
 const provider = "openai-codex";
-type Identity = Readonly<{ slot: string; accountId: string }>;
+export type Identity = Readonly<{ slot: string; accountId: string }>;
 
 function repositoryId(cwd: string) {
 	try {
@@ -44,7 +45,7 @@ function requireNoAmbient(path: string) {
 	throw new Error("Cannot rule out ambient Codex login; check Pi auth.json and use native /logout for openai-codex");
 }
 
-function storedAccount(path: string, resolved?: string) {
+function storedCredential(path: string, resolved?: string) {
 	checkPrivate(path);
 	const credential = readStoredCredential(provider, path);
 	if (credential?.type !== "oauth" || !credential.refresh || typeof credential.refresh !== "string"
@@ -55,7 +56,9 @@ function storedAccount(path: string, resolved?: string) {
 		const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString());
 		const id = payload["https://api.openai.com/auth"].chatgpt_account_id;
 		if (parts.length === 3 && typeof id === "string" && /^[\w-]+$/.test(id) && id === credential.accountId
-			&& (resolved === undefined || (credential.access === resolved && credential.expires > Date.now()))) return id;
+			&& (resolved === undefined || (credential.access === resolved && credential.expires > Date.now()))) {
+			return { accountId: id, apiKey: credential.access, expires: credential.expires };
+		}
 	} catch {
 		// Never propagate token parsing diagnostics.
 	}
@@ -118,7 +121,7 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 			if (credential.type !== "oauth") throw new Error();
 			return credential.accountId;
 		});
-		const accountId = storedAccount(path);
+		const { accountId } = storedCredential(path);
 		if (id !== accountId) throw new Error("Codex identity changed during login");
 		return { slot, accountId };
 	}
@@ -126,10 +129,10 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 	async function verify({ slot, accountId }: Identity) {
 		const path = store(slot);
 		requireNoAmbient(ambient);
-		if (storedAccount(path) !== accountId) throw new Error("Codex identity changed");
+		if (storedCredential(path).accountId !== accountId) throw new Error("Codex identity changed");
 		const result = await native(path, runtime => runtime.getAuth(provider));
 		requireNoAmbient(ambient);
-		if (!result?.auth.apiKey || storedAccount(path, result.auth.apiKey) !== accountId) throw new Error("Codex identity changed");
+		if (!result?.auth.apiKey || storedCredential(path, result.auth.apiKey).accountId !== accountId) throw new Error("Codex identity changed");
 	}
 
 	// The empty scope is global. Retain null bindings so unbind/rebind cannot reuse an old revision.
@@ -144,7 +147,7 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 		return Number(row!.revision);
 	}
 
-	function selection(cwd: string) {
+	function policyFor(cwd: string) {
 		const repository = repositoryId(cwd);
 		const rows = db.prepare("SELECT scope, revision, slot, accountId FROM defaults WHERE scope IN (?, '')").all(repository);
 		const bindings = new Map<string, { revision: number; identity: Identity | null }>();
@@ -158,11 +161,16 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 		}
 		const local = bindings.get(repository);
 		const chosen = local?.identity ? local : bindings.get("");
-		if (!chosen?.identity) throw new Error("Select a Codex account explicitly");
 		return {
-			...chosen.identity, repository, repositoryRevision: local?.revision ?? 0, revision: chosen.revision,
+			identity: chosen?.identity ?? null, repository, repositoryRevision: local?.revision ?? 0, revision: chosen?.revision ?? 0,
 			source: local?.identity ? "repository" as const : "global" as const,
 		};
+	}
+
+	function selection(cwd: string) {
+		const { identity, ...policy } = policyFor(cwd);
+		if (!identity) throw new Error("Select a Codex account explicitly");
+		return { ...identity, ...policy };
 	}
 
 	async function resolveDefault(cwd: string) {
@@ -172,10 +180,22 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 		return selected;
 	}
 
+	const identity = (slot: string): Identity => ({ slot, accountId: storedCredential(store(slot)).accountId });
+	const slots = () => db.prepare("SELECT slot, name FROM slots ORDER BY rowid").all().map(row => ({ slot: String(row.slot), name: String(row.name) }));
+	function openSession(options: SessionOptions) {
+		return openCodexSession(options, {
+			root, db, policyFor, verify, identity, slots,
+			resolve(slot) {
+				requireNoAmbient(ambient);
+				const credential = storedCredential(store(slot));
+				if (credential.expires <= Date.now()) throw new Error("Codex login expired; revalidate the session");
+				return credential;
+			},
+		});
+	}
+
 	return {
-		createSlot, login, verify, setDefault, resolveDefault,
-		identity: (slot: string): Identity => ({ slot, accountId: storedAccount(store(slot)) }),
-		slots: () => db.prepare("SELECT slot, name FROM slots ORDER BY rowid").all().map(row => ({ slot: String(row.slot), name: String(row.name) })),
+		createSlot, login, verify, setDefault, resolveDefault, identity, slots, openSession,
 		logout: (slot: string) => native(store(slot), runtime => runtime.logout(provider)),
 		close: () => db.close(),
 	};
