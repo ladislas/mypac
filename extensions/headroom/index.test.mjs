@@ -156,7 +156,7 @@ test("managed Codex stays direct across external wrap, reload, session switch, s
 		const message = session.notifications.at(-1).message;
 		assert.match(message, /Routed providers: anthropic$/m);
 		assert.doesNotMatch(message, /Tokens removed|Average compression/);
-		assert.equal(session.footerEvents.at(-1).data.status, "not_started");
+		assert.equal(session.footerEvents.at(-1).data.status, "bypassed");
 		assert.match(message, /openai-codex.*guarded direct SSE.*bypass/i);
 	}
 	for (const reason of ["reload", "new", "exit"]) {
@@ -473,6 +473,65 @@ test("turn_end stats refresh preserves error footer status", async () => {
 		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "error" } },
 		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "error" } },
 	]);
+});
+
+test("model selection updates routing both ways and invalidates outstanding stats", async () => {
+	const delayed = Promise.withResolvers();
+	let delay = false;
+	const { commands, events, ctx, statuses, footerEvents, notifications } = createHarness({
+		stats: () => delay ? delayed.promise : {},
+	});
+	ctx.modelRegistry.getRegisteredNativeProvider = (name) => name === "openai-codex" ? { mypacHeadroomAllows: () => true } : undefined;
+	const anthropic = { provider: "anthropic", id: "test" };
+	const codex = ctx.model;
+	ctx.model = anthropic;
+	const handler = commands.get("headroom").handler;
+	await handler("wrap", ctx);
+	delay = true;
+	const turn = events.get("turn_end")({}, { ...ctx });
+	const status = handler("status", { ...ctx });
+	ctx.model = codex;
+	await events.get("model_select")({ model: codex }, ctx);
+	assert.match(statuses.at(-1).value, /bypassed/);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "bypassed" });
+	delay = false;
+	delayed.resolve({ tokens: { input: 100, saved: 50 } });
+	await Promise.all([turn, status]);
+	assert.equal(footerEvents.at(-1).data.status, "bypassed");
+	await handler("status", ctx);
+	assert.match(notifications.at(-1).message, /Headroom: bypassed/);
+	ctx.model = anthropic;
+	await events.get("model_select")({ model: anthropic }, ctx);
+	assert.equal(statuses.at(-1).value, "✓ Headroom");
+	assert.equal(footerEvents.at(-1).data.status, "working");
+});
+
+test("failed reselection stays pending through status, turns and older stats until model_select", async () => {
+	const delayed = Promise.withResolvers();
+	const options = { setModelResult: true, stats: () => ({}) };
+	const { commands, events, ctx, statuses, notifications, footerEvents } = createHarness(options);
+	const handler = commands.get("headroom").handler;
+	await handler("wrap", ctx);
+	options.stats = () => delayed.promise;
+	const turn = events.get("turn_end")({}, ctx);
+	const status = handler("status", ctx);
+	options.setModelResult = false;
+	options.stats = () => ({ summary: { compression: { total_tokens_removed: 100 } } });
+	await handler("wrap", ctx);
+	assert.match(statuses.at(-1).value, /pending/);
+	assert.match(notifications.at(-1).message, /pending/i);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "routing_pending" });
+	delayed.resolve({});
+	await Promise.all([turn, status]);
+	assert.equal(footerEvents.at(-1).data.status, "routing_pending");
+	await handler("status", ctx);
+	assert.match(notifications.at(-1).message, /pending/i);
+	assert.doesNotMatch(notifications.at(-1).message, /enabled|Tokens removed|Routed providers/);
+	await events.get("turn_end")({}, ctx);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "routing_pending" });
+	await events.get("model_select")({ model: ctx.model }, ctx);
+	assert.equal(statuses.at(-1).value, "✓ Headroom");
+	assert.equal(footerEvents.at(-1).data.status, "working");
 });
 
 test("in-flight turn_end stats refresh does not publish after stop", async () => {

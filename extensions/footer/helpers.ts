@@ -188,6 +188,8 @@ function buildModelSegments(data: FooterRenderData, theme: any): string[] {
 function buildHeadroomSegment(data: FooterRenderData, theme: any): string | null {
 	const state = data.headroomState;
 	if (!state) return null;
+	if (state.status === "bypassed") return theme.fg("dim", "Headroom bypassed");
+	if (state.status === "routing_pending") return theme.fg("warning", "Headroom pending model switch");
 	const symbol = state.status === "working" ? theme.fg("success", "✓") : state.status === "error" ? theme.fg("error", "x") : theme.fg("warning", "-");
 	const tokensSaved = formatTokens(state.tokensSaved ?? 0);
 	const compressionPercent = Math.round(state.compressionPercent ?? 0);

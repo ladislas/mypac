@@ -118,7 +118,7 @@ test("install guidance recommends uv tool install, not npm or pip", () => {
 
 test("formats status with health and stats summary", () => {
 	const status = formatStatus({
-		enabled: true,
+		routing: "enabled",
 		managed: true,
 		baseUrl: "http://127.0.0.1:8787",
 		health: { status: "healthy", ready: true, version: "0.22.3" },
