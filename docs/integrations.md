@@ -16,13 +16,19 @@ The managed version is [Headroom 0.46.0](https://github.com/headroomlabs-ai/head
 
 ### Use from Pi
 
-```text
-/headroom wrap
-/headroom status
-/headroom stop
-```
+On macOS, the first permitted wrap starts one per-user LaunchAgent in the GUI login domain. It listens on 127.0.0.1 with one worker. Closing Pi, including the last window, leaves the service running. The plist lives outside login discovery, so the first permitted wrap after login loads it again.
 
-`/headroom wrap` starts the proxy and points supported providers in the current Pi session at it.
+| Command | Effect |
+| --- | --- |
+| `/headroom wrap` | Start or join the verified service and route eligible providers in this window. Only this explicit managed command can restore a deliberately disabled service. |
+| `/headroom stop` | Turn off routing in this window, including through reload and session changes. Leave the service, other windows and global settings alone. |
+| `/headroom stop --shared` | Disable the shared job, unload it and wait for it to disappear. Independent external routes stay selected. Coordinate with other users of the proxy first. |
+| `/headroom wrap --external --port 9876` | Route through a trusted, already running loopback proxy without starting, configuring or stopping it. This is the only wrap option without a usable macOS GUI launchd domain. |
+| `/headroom status` | Inspect the shared service, local route and provider coverage without starting or reconfiguring anything. A healthy service does not mean this model uses it. |
+
+The first successful managed configuration wins. Defaults are port 8787, token mode and the absolute executable resolved by `mise which headroom`. Omitted settings inherit the saved definition. `--port`, `--mode token|cache` and `--bin /absolute/path/to/headroom` override `HEADROOM_PORT`, `HEADROOM_MODE` and `HEADROOM_BIN`. Set `HEADROOM_EXCLUDE_TOOLS` to a comma-separated list for additional exclusions. Explicit differences, including effective exclusions, require a shared stop first.
+
+Status counters include **all clients** of the selected service. The footer shows shared counter changes since the local baseline, not savings attributable to this session. A pending switch requires model reselection. Bypassed models do not use Headroom.
 
 ### Optional TUI auto-start
 
@@ -38,7 +44,14 @@ Merge the following key into `~/.pi/agent/settings.json` without replacing other
 
 When `enabled` is absent or `false`, Headroom does not start automatically. Manual `/headroom` commands remain available.
 
-Headroom 0.46.0 still does not reliably track Codex tool identity over WebSockets for CCR, so both auto-start and `/headroom wrap` continue to use HTTP/SSE for routed `openai-codex` requests. `/headroom stop` restores normal transport selection without editing Pi settings. Proxies started by mypac add `bash` to any existing `HEADROOM_EXCLUDE_TOOLS` in the child environment: bash output stays readable but may use more tokens. This exclusion applies to all traffic through that proxy. Reused proxies are not reconfigured; if Pi cannot confirm the exclusion, it warns. For an external proxy, configure the exclusion yourself or wrap on a fresh port.
+Routed Codex uses HTTP/SSE because Headroom 0.46.0 does not reliably track tool identity over WebSockets. The managed service always excludes `bash` from lossy compression and keeps normal retries. Configure the exclusion yourself for external proxies. A native account guard retains ownership: managed Codex stays on guarded direct SSE even after external wrap. Service health does not prove which connection receives credentials.
+
+### Migration, recovery and removal
+
+- **Occupied port:** Pi no longer adopts listeners. Identify the owner with `lsof -nP -iTCP:8787 -sTCP:LISTEN`. Retire a legacy Pi proxy through its original owner, choose another free port or explicitly select a trusted external proxy. Do not kill unknown processes or delete another job's files.
+- **Missing binary or upgrade:** Check `mise which headroom` from your home directory. Restore the managed installation with `mise run --skip-tools sync` from mypac. For upgrades or conflicts, run `/headroom stop --shared`, then explicitly select the new binary and settings, for example `/headroom wrap --bin /absolute/path/to/headroom --port 9876 --mode cache`. A failed restart attempts to restore the prior disabled definition. If rollback is incomplete, inspect the reported failure and restore the old executable before retrying.
+- **Crash or disablement:** launchd restarts crashed jobs. Pi withdraws stale managed routes on verification and checks the replacement before reuse. No interrupted request is replayed by the supervisor. Check status and retry wrapping if needed. If unload was incomplete, repeat the shared stop before restoring. Native disablement blocks auto-start, including after login; turning off TUI auto-start alone does not unload the job.
+- **Uninstall:** Set `headroom.enabled` to false, run `/headroom stop --shared` and confirm successful unload before removing the extension. Verify `launchctl print gui/$(id -u)/dev.ladislas.mypac.headroom` reports the service missing in the correct GUI domain. Remove only the confirmed mypac definition at `~/Library/Application Support/mypac/headroom/dev.ladislas.mypac.headroom.plist` and review any remaining service data before deleting it. The native disabled override remains until explicit managed wrap. Leave unrelated jobs and external proxies alone.
 
 See the [upstream Headroom documentation](https://headroom-docs.vercel.app/docs) for provider support and detailed usage.
 
