@@ -193,7 +193,7 @@ function buildHeadroomSegment(data: FooterRenderData, theme: any): string | null
 	const symbol = state.status === "working" ? theme.fg("success", "✓") : state.status === "error" ? theme.fg("error", "x") : theme.fg("warning", "-");
 	const tokensSaved = formatTokens(state.tokensSaved ?? 0);
 	const compressionPercent = Math.round(state.compressionPercent ?? 0);
-	return `${theme.fg("dim", "Headroom ")}${symbol}${theme.fg("dim", ` (${tokensSaved}/${compressionPercent}%)`)}`;
+	return `${theme.fg("dim", "Headroom ")}${symbol}${theme.fg("dim", ` (shared ${tokensSaved}/${compressionPercent}%)`)}`;
 }
 
 function buildContextSegment(data: FooterRenderData, theme: any): string | null {

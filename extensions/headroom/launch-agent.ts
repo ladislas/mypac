@@ -51,7 +51,7 @@ type Health = {
 	config: { pid: number; mode: string; optimize: boolean; exclude_tools: string[] };
 };
 
-function health(port: number) {
+export function health(port: number) {
 	return new Promise<Health | undefined>(resolve => {
 		// Fresh loopback connection only; never follow redirects or use a proxy.
 		const req = get({ host: "127.0.0.1", port, path: "/health", agent: false, signal: AbortSignal.timeout(1000) }, res => {

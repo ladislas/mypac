@@ -6,27 +6,7 @@ import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { registerHeadroomExtension } from "./index.ts";
-import { HeadroomRuntime } from "./runtime.ts";
 import { HEADROOM_FOOTER_STATE_EVENT } from "./state.ts";
-
-class MemoryLeaseStore {
-	constructor() {
-		this.leases = [];
-	}
-
-	async acquire(lease) {
-		this.leases = this.leases.filter((entry) => entry.instanceId !== lease.instanceId);
-		this.leases.push(lease);
-	}
-
-	async release(instanceId) {
-		this.leases = this.leases.filter((entry) => entry.instanceId !== instanceId);
-	}
-
-	async getActiveLeases(port) {
-		return this.leases.filter((entry) => entry.port === port);
-	}
-}
 
 function createHarness(harnessOptions = {}) {
 	const commands = new Map();
@@ -46,7 +26,6 @@ function createHarness(harnessOptions = {}) {
 	const statuses = [];
 	const calls = [];
 	const footerEvents = [];
-	const proxies = [];
 	const pi = {
 		registerCommand(name, definition) {
 			commands.set(name, definition);
@@ -75,23 +54,17 @@ function createHarness(harnessOptions = {}) {
 			on: () => () => {},
 		},
 	};
-	const createProxy = (options) => {
-		const proxy = {
-			options,
-			baseUrl: `http://127.0.0.1:${options.port}`,
-			isManaged: true,
-			stopped: false,
-			ensureRunning: async (onStatus) => harnessOptions.ensureRunning?.(proxy, onStatus) ?? { ok: true, managed: true },
-			stop: async () => {
-				proxy.stopped = true;
-			},
-			health: async () => harnessOptions.health?.(proxy) ?? { status: "healthy", config: { exclude_tools: ["bash"] } },
-			stats: async () => harnessOptions.stats?.(proxy) ?? {},
-		};
-		proxies.push(proxy);
-		return proxy;
+	const intent = harnessOptions.intent ?? {};
+	const service = harnessOptions.service ?? {
+		async wrap(settings) {
+			this.settings = settings;
+			this.endpoint = { url: "http://127.0.0.1:" + (settings.port ?? 8787), generation: "one", pid: 1 };
+			return this.endpoint;
+		},
+		async ensure(settings) { return this.endpoint ?? this.wrap(settings); },
+		async inspect() { return this.endpoint; },
+		async stop() { this.endpoint = undefined; },
 	};
-	const runtime = harnessOptions.runtime ?? new HeadroomRuntime(createProxy, { leaseStore: harnessOptions.leaseStore ?? new MemoryLeaseStore() });
 	const ctx = {
 		modelRegistry,
 		mode: harnessOptions.mode ?? "tui",
@@ -113,8 +86,13 @@ function createHarness(harnessOptions = {}) {
 		},
 	};
 
-	registerHeadroomExtension(pi, createProxy, runtime, { readGlobalSettings: harnessOptions.readGlobalSettings ?? (async () => harnessOptions.globalSettings ?? {}) });
-	return { commands, events, registered, unregistered, selectedModels, selectedThinkingLevels, notifications, statuses, proxies, footerEvents, calls, ctx, runtime };
+	registerHeadroomExtension(pi, {
+		service, intent,
+		external: async port => ({ kind: "external", endpoint: { url: "http://127.0.0.1:" + port }, bash: harnessOptions.bash ?? true }),
+		stats: async () => harnessOptions.stats?.() ?? {},
+		readGlobalSettings: harnessOptions.readGlobalSettings ?? (async () => harnessOptions.globalSettings ?? {}),
+	});
+	return { commands, events, registered, unregistered, selectedModels, selectedThinkingLevels, notifications, statuses, service, footerEvents, calls, ctx, intent };
 }
 
 test("managed Codex stays direct across external wrap, reload, session switch, stop and exit", async (t) => {
@@ -139,7 +117,6 @@ test("managed Codex stays direct across external wrap, reload, session switch, s
 	registry.registerProvider(guard);
 	const options = {
 		modelRegistry: registry,
-		ensureRunning: () => ({ ok: true, managed: false }),
 		stats: () => ({ summary: { compression: { total_tokens_removed: 100, avg_compression_pct: 50 } } }),
 	};
 	let session = createHarness(options);
@@ -150,7 +127,7 @@ test("managed Codex stays direct across external wrap, reload, session switch, s
 		assert.equal(reply.content[0]?.text, model.baseUrl, reply.errorMessage);
 	};
 	await checkGuard();
-	for (const action of ["wrap", "status"]) {
+	for (const action of ["wrap --external --port 9999", "status"]) {
 		await session.commands.get("headroom").handler(action, session.ctx);
 		await checkGuard();
 		const message = session.notifications.at(-1).message;
@@ -168,7 +145,7 @@ test("managed Codex stays direct across external wrap, reload, session switch, s
 		await checkGuard();
 		if (reason === "exit") break;
 		unbound = reason === "new";
-		session = createHarness({ ...options, runtime: session.runtime });
+		session = createHarness({ ...options, intent: session.intent });
 		await session.events.get("session_start")({ reason }, session.ctx);
 		await checkGuard();
 	}
@@ -192,16 +169,10 @@ test("session_start auto-starts Headroom in TUI when globally enabled", async ()
 	assert.equal(footerEvents[0].data.status, "working");
 });
 
-test("auto-start warns when a reused proxy cannot confirm bash exclusion", async () => {
-	for (const health of [{ config: { exclude_tools: ["read"] } }, {}, { config: { exclude_tools: ["bash"] } }]) {
-		const { events, ctx, notifications } = createHarness({
-			globalSettings: { headroom: { enabled: true } },
-			ensureRunning: () => ({ ok: true, managed: false }),
-			health: () => health,
-		});
-		await events.get("session_start")({}, ctx);
-		assert.equal(notifications.some(({ level, message }) => level === "warning" && message.includes("bash")), !health.config?.exclude_tools.includes("bash"));
-	}
+test("external routing warns when bash exclusion is not confirmed", async () => {
+	const h = createHarness({ bash: false });
+	await h.commands.get("headroom").handler("wrap --external --port 8888", h.ctx);
+	assert.match(h.notifications.at(-1).message, /bash/);
 });
 
 test("session_start preserves thinking when reselecting the current model", async () => {
@@ -272,7 +243,7 @@ test("session_start opted-in missing binary shows simple error and footer state"
 	missingBinary.code = "ENOENT";
 	const { events, registered, notifications, footerEvents, statuses, ctx } = createHarness({
 		globalSettings: { headroom: { enabled: true } },
-		ensureRunning: async () => ({ ok: false, error: missingBinary }),
+		service: { ensure: async () => { throw missingBinary; } },
 	});
 
 	await events.get("session_start")({}, ctx);
@@ -280,7 +251,7 @@ test("session_start opted-in missing binary shows simple error and footer state"
 	assert.deepEqual(registered, []);
 	assert.equal(notifications.length, 1);
 	assert.equal(notifications[0].level, "error");
-	assert.match(notifications[0].message, /Headroom is enabled but the `headroom` binary was not found/);
+	assert.match(notifications[0].message, /Headroom binary not found/);
 	assert.deepEqual(footerEvents, [
 		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "error" } },
 	]);
@@ -310,7 +281,7 @@ test("session_start opted-in invalid Headroom env shows error state", async () =
 });
 
 test("/headroom stop before wrap is a no-op and stop after wrap unregisters providers", async () => {
-	const { commands, registered, unregistered, selectedModels, notifications, proxies, ctx } = createHarness();
+	const { commands, registered, unregistered, selectedModels, notifications, service, ctx } = createHarness();
 	const handler = commands.get("headroom").handler;
 
 	await handler("stop", ctx);
@@ -325,11 +296,10 @@ test("/headroom stop before wrap is a no-op and stop after wrap unregisters prov
 		"http://127.0.0.1:9999",
 	]);
 	assert.deepEqual(selectedModels, [ctx.model]);
-	assert.equal(proxies[0].options.binary, "/opt/headroom");
+	assert.equal(service.settings.binary, "/opt/headroom");
 
 	await handler("stop", ctx);
 	assert.deepEqual(unregistered, ["openai-codex", "openai", "anthropic"]);
-	assert.equal(proxies[0].stopped, true);
 	assert.deepEqual(selectedModels, [ctx.model, ctx.model]);
 	assert.match(notifications.at(-1).message, /Headroom disabled/);
 });
@@ -346,20 +316,6 @@ test("/headroom wrap shows working indicator before waiting for idle", async () 
 	assert.match(notifications[0].message, /Starting Headroom proxy/);
 	assert.equal(calls.at(-2), "setWorkingMessage:");
 	assert.equal(calls.at(-1), "setWorkingVisible:false");
-});
-
-test("/headroom wrap shows proxy startup progress in status UI", async () => {
-	const { commands, statuses, calls, ctx } = createHarness({
-		ensureRunning: async (_proxy, onStatus) => {
-			onStatus("Waiting for Headroom proxy... 12s elapsed");
-			return { ok: true, managed: true };
-		},
-	});
-
-	await commands.get("headroom").handler("wrap", ctx);
-
-	assert.ok(statuses.some((status) => status.value === "⏳ Waiting for Headroom proxy... 12s elapsed"));
-	assert.ok(calls.some((call) => call === "setWorkingMessage:Waiting for Headroom proxy... 12s elapsed"));
 });
 
 test("/headroom wrap and stop publish footer state events", async () => {
@@ -450,29 +406,17 @@ test("/headroom status resets footer savings baseline after proxy counters reset
 	]);
 });
 
-test("turn_end stats refresh preserves error footer status", async () => {
-	let offline = false;
-	const { commands, events, footerEvents, ctx } = createHarness({
-		health: async () => {
-			if (offline) throw new Error("offline");
-			return { status: "healthy" };
-		},
-		stats: async () => {
-			if (offline) throw new Error("offline");
-			return { tokens: { input: 0, saved: 0 }, summary: { compression: { total_tokens_removed: 0, avg_compression_pct: 0 } } };
-		},
-	});
-
-	await commands.get("headroom").handler("wrap", ctx);
-	offline = true;
-	await commands.get("headroom").handler("status", ctx);
-	await events.get("turn_end")({}, ctx);
-
-	assert.deepEqual(footerEvents, [
-		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "working", tokensSaved: 0, compressionPercent: 0 } },
-		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "error" } },
-		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "error" } },
-	]);
+test("stale generations withdraw routing and reset service statistics before recovery", async () => {
+	const h = createHarness({ stats: () => ({ tokens: { input: 100, saved: 20 } }) });
+	await h.commands.get("headroom").handler("wrap", h.ctx);
+	h.service.endpoint = undefined;
+	await h.events.get("before_agent_start")({}, h.ctx);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+	assert.equal(h.footerEvents.at(-1).data.status, "error");
+	h.service.endpoint = { url: "http://127.0.0.1:9888", generation: "new" };
+	await h.events.get("before_agent_start")({}, h.ctx);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai").baseUrl, "http://127.0.0.1:9888/v1");
+	assert.equal(h.footerEvents.at(-1).data.tokensSaved, 0);
 });
 
 test("model selection updates routing both ways and invalidates outstanding stats", async () => {
@@ -565,53 +509,31 @@ test("/headroom wrap failure detects missing binary through error code", async (
 	const error = new Error("spawn failed");
 	error.code = "ENOENT";
 	const { commands, notifications, ctx } = createHarness({
-		ensureRunning: async () => ({ ok: false, error }),
+		service: { wrap: async () => { throw error; } },
 	});
 
 	await commands.get("headroom").handler("wrap --bin missing-headroom", ctx);
 
-	assert.match(notifications.at(-1).message, /uv tool install/);
+	assert.match(notifications.at(-1).message, /mise which headroom/);
 });
 
-test("/headroom wrap failure with existing manager rolls back stale routing", async () => {
-	let ensureCalls = 0;
-	const { commands, unregistered, selectedModels, statuses, ctx } = createHarness({
-		ensureRunning: async () => {
-			ensureCalls++;
-			return ensureCalls === 1 ? { ok: true, managed: true } : { ok: false, error: new Error("offline") };
-		},
-	});
-	const handler = commands.get("headroom").handler;
-
-	await handler("wrap", ctx);
-	await handler("wrap", ctx);
-
-	assert.deepEqual(unregistered, ["openai-codex", "openai", "anthropic"]);
-	assert.deepEqual(selectedModels, [ctx.model, ctx.model]);
-	assert.equal(statuses.at(-1).value, "❌ Headroom error");
-});
-
-test("/headroom wrap provider registration failure preserves existing runtime proxy", async () => {
-	const { commands, runtime, proxies, notifications, ctx } = createHarness({
+test("failed replacement restores a still verified route", async () => {
+	const h = createHarness({
 		registerProvider: (_provider, config) => {
 			if (config.baseUrl.includes("8788")) throw new Error("register failed");
 		},
 	});
-	const handler = commands.get("headroom").handler;
-
-	await handler("wrap --port 8787", ctx);
-	const previousProxy = runtime.activeProxy;
-	await handler("wrap --port 8788", ctx);
-
-	assert.equal(runtime.activeProxy, previousProxy);
-	assert.equal(proxies[0].stopped, false);
-	assert.equal(proxies[1].stopped, true);
-	assert.ok(notifications.some((notification) => /Failed to register Headroom routing/.test(notification.message)));
+	const handler = h.commands.get("headroom").handler;
+	await handler("wrap --port 8787", h.ctx);
+	await handler("wrap --external --port 8788", h.ctx);
+	assert.equal(h.intent.choice.port, 8787);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai").baseUrl, "http://127.0.0.1:8787/v1");
+	assert.ok(h.notifications.some(n => /Failed to register Headroom routing/.test(n.message)));
 });
 
 test("auto-start failure leaves a newly installed guard alone during partial cleanup", async () => {
 	let guard;
-	const { ctx, events, unregistered, runtime } = createHarness({
+	const { ctx, events, unregistered, intent } = createHarness({
 		globalSettings: { headroom: { enabled: true } },
 		registerProvider(name) {
 			if (name === "anthropic") {
@@ -622,13 +544,13 @@ test("auto-start failure leaves a newly installed guard alone during partial cle
 	});
 	ctx.modelRegistry.getRegisteredNativeProvider = (name) => name === "openai-codex" ? guard : undefined;
 	await events.get("session_start")({}, ctx);
-	assert.equal(runtime.isEnabled, false);
+	assert.equal(intent.choice, undefined);
 	assert.deepEqual(unregistered, ["openai"]);
 });
 
 test("rollback rechecks a guard takeover and cleanup leaves later replacements intact", async () => {
 	let guard;
-	const { commands, ctx, registered, unregistered, runtime } = createHarness({
+	const { commands, ctx, registered, unregistered, intent } = createHarness({
 		registerProvider(name, config) {
 			if (name === "openai" && config.baseUrl.includes("8788")) {
 				guard = { mypacHeadroomAllows: (provider) => provider !== "openai" };
@@ -640,8 +562,8 @@ test("rollback rechecks a guard takeover and cleanup leaves later replacements i
 	const handler = commands.get("headroom").handler;
 	await handler("wrap --port 8787", ctx);
 	registered.length = 0;
-	await handler("wrap --port 8788", ctx);
-	assert.equal(runtime.activeOptions.port, 8787);
+	await handler("wrap --external --port 8788", ctx);
+	assert.equal(intent.choice.port, 8787);
 	assert.deepEqual(registered.map(({ provider }) => provider), ["openai-codex", "anthropic"]);
 	assert.equal(registered.at(-1).config.baseUrl, "http://127.0.0.1:8787");
 	assert.deepEqual(unregistered, ["openai"]);
@@ -698,17 +620,18 @@ test("session_start provider restore failure is reported", async () => {
 	assert.ok(statuses.some((status) => status.value === "❌ Headroom error"));
 });
 
-test("/headroom wrap rejects same-port mode changes while enabled", async () => {
-	const { commands, runtime, proxies, notifications, ctx } = createHarness();
-	const handler = commands.get("headroom").handler;
-
-	await handler("wrap --port 8787 --mode token", ctx);
-	const previousProxy = runtime.activeProxy;
-	await handler("wrap --port 8787 --mode cache", ctx);
-
-	assert.equal(runtime.activeProxy, previousProxy);
-	assert.equal(proxies.length, 1);
-	assert.match(notifications.at(-1).message, /run `\/headroom stop` first/);
+test("local stop survives reload and shared stop leaves independent external routing intact", async () => {
+	const h = createHarness({ globalSettings: { headroom: { enabled: true } } });
+	const handler = h.commands.get("headroom").handler;
+	await h.events.get("session_start")({}, h.ctx);
+	await handler("stop", h.ctx);
+	await h.events.get("session_start")({ reason: "reload" }, h.ctx);
+	assert.ok(h.service.endpoint);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+	await handler("wrap --external --port 8888", h.ctx);
+	await handler("stop --shared", h.ctx);
+	assert.equal(h.service.endpoint, undefined);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai").baseUrl, "http://127.0.0.1:8888/v1");
 });
 
 test("/headroom wrap notes when current provider is not routed", async () => {
@@ -721,7 +644,7 @@ test("/headroom wrap notes when current provider is not routed", async () => {
 });
 
 test("session shutdown cleans up only after Headroom registered providers", async () => {
-	const { commands, events, unregistered, proxies, ctx } = createHarness();
+	const { commands, events, unregistered, ctx } = createHarness();
 	const shutdown = events.get("session_shutdown");
 
 	await shutdown({}, ctx);
@@ -730,7 +653,6 @@ test("session shutdown cleans up only after Headroom registered providers", asyn
 	await commands.get("headroom").handler("wrap", ctx);
 	await shutdown({}, ctx);
 	assert.deepEqual(unregistered, ["openai-codex", "openai", "anthropic"]);
-	assert.equal(proxies[0].stopped, true);
 });
 
 test("session handoff preserves active Headroom runtime and re-registers providers", async () => {
@@ -741,9 +663,8 @@ test("session handoff preserves active Headroom runtime and re-registers provide
 	await first.events.get("session_shutdown")({ reason: "new" }, first.ctx);
 
 	assert.deepEqual(first.unregistered, ["openai-codex", "openai", "anthropic"]);
-	assert.equal(first.proxies[0].stopped, false);
 
-	const second = createHarness({ runtime: first.runtime });
+	const second = createHarness({ intent: first.intent, service: first.service });
 	await second.events.get("session_start")({ reason: "new", previousSessionFile: "old.jsonl" }, second.ctx);
 
 	assert.deepEqual(second.registered.map((entry) => entry.provider), ["openai-codex", "openai", "anthropic"]);
@@ -763,7 +684,7 @@ test("session handoff resets footer savings baseline while preserving runtime", 
 		{ tokens: { input: 11_000, saved: 2_300 } },
 		{ tokens: { input: 11_100, saved: 2_325 } },
 	];
-	const { commands, events, footerEvents, proxies, ctx } = createHarness({ stats: async () => stats.shift() ?? stats.at(-1) });
+	const { commands, events, footerEvents, ctx } = createHarness({ stats: async () => stats.shift() ?? stats.at(-1) });
 
 	await commands.get("headroom").handler("wrap --port 9999", ctx);
 	await events.get("turn_end")({}, ctx);
@@ -771,7 +692,6 @@ test("session handoff resets footer savings baseline while preserving runtime", 
 	await events.get("session_start")({ reason: "new", previousSessionFile: "old.jsonl" }, ctx);
 	await events.get("turn_end")({}, ctx);
 
-	assert.equal(proxies[0].stopped, false);
 	assert.deepEqual(footerEvents, [
 		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "working", tokensSaved: 0, compressionPercent: 0 } },
 		{ channel: HEADROOM_FOOTER_STATE_EVENT, data: { status: "working", tokensSaved: 200, compressionPercent: 20 } },
@@ -789,9 +709,8 @@ test("reload preserves active Headroom runtime and re-registers providers", asyn
 	await first.events.get("session_shutdown")({ reason: "reload" }, first.ctx);
 
 	assert.deepEqual(first.unregistered, ["openai-codex", "openai", "anthropic"]);
-	assert.equal(first.proxies[0].stopped, false);
 
-	const second = createHarness({ runtime: first.runtime });
+	const second = createHarness({ intent: first.intent, service: first.service });
 	await second.events.get("session_start")({ reason: "reload" }, second.ctx);
 
 	assert.deepEqual(second.registered.map((entry) => entry.provider), ["openai-codex", "openai", "anthropic"]);
@@ -802,4 +721,156 @@ test("reload preserves active Headroom runtime and re-registers providers", asyn
 	]);
 	assert.deepEqual(second.selectedModels, [second.ctx.model]);
 	assert.equal(second.statuses.at(-1).value, "✓ Headroom");
+});
+
+test("recovery respects explicit settings and never re-enables a stopped service", async () => {
+	const h = createHarness();
+	const command = h.commands.get("headroom").handler;
+	await command("wrap --port 9999 --mode cache", h.ctx);
+	h.service.endpoint = { url: "http://127.0.0.1:8888", generation: "other" };
+	const attempts = [];
+	h.service.ensure = async settings => {
+		attempts.push(settings);
+		throw Error("Shared configuration differs; use stop --shared");
+	};
+	await h.events.get("before_agent_start")({}, h.ctx);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+	await h.events.get("session_shutdown")({ reason: "reload" }, h.ctx);
+	await h.events.get("session_start")({ reason: "reload" }, h.ctx);
+	assert.deepEqual(attempts, Array(2).fill({ port: 9999, mode: "cache" }));
+	assert.match(h.notifications.at(-1).message, /stop --shared/);
+});
+
+test("status distinguishes idle service counters from local routing without starting or binding", async () => {
+	const h = createHarness({ stats: () => ({ summary: { api_requests: 7 } }) });
+	await h.service.wrap({});
+	await h.commands.get("headroom").handler("status", h.ctx);
+	assert.match(h.notifications.at(-1).message, /Local route: off[^]*Service-wide[^]*Requests: 7/);
+	assert.deepEqual(h.registered, []);
+	assert.deepEqual(h.footerEvents, []);
+});
+
+test("guard denial withdraws active overrides before another turn, even on an external route", async () => {
+	const h = createHarness();
+	await h.commands.get("headroom").handler("wrap --external --port 9001", h.ctx);
+	h.ctx.modelRegistry.getRegisteredNativeProvider = name => name === "openai-codex" ? { mypacHeadroomAllows: () => false } : undefined;
+	await h.events.get("turn_start")({ turnIndex: 1 }, h.ctx);
+	assert.deepEqual(h.unregistered, ["openai", "anthropic"]);
+	assert.equal(h.footerEvents.at(-1).data.status, "bypassed");
+});
+
+for (const command of ["wrap", "wrap --external --port 9001"]) {
+	test(`${command} restores newly allowed providers without taking over other registrations`, async () => {
+		const h = createHarness();
+		const registry = h.ctx.modelRegistry;
+		let allowed = false;
+		const guard = { mypacHeadroomAllows: () => allowed };
+		registry.getRegisteredNativeProvider = name => name === "openai-codex" ? guard : undefined;
+		const other = { baseUrl: "https://other.invalid" };
+		registry.registerProvider("openai", other);
+		h.ctx.model = { provider: "anthropic", id: "test" };
+		await h.commands.get("headroom").handler(command, h.ctx);
+		const reconcile = () => h.events.get("before_agent_start")({}, h.ctx);
+		for (allowed of [true, false, true]) {
+			await reconcile();
+			assert.equal(!!registry.getRegisteredProviderConfig("anthropic"), allowed);
+			assert.equal(h.footerEvents.at(-1).data.status, allowed ? "working" : "bypassed");
+		}
+		await reconcile();
+		assert.deepEqual(h.registered.map(r => r.provider), ["anthropic", "anthropic"]);
+		assert.equal(registry.getRegisteredProviderConfig("openai"), other);
+		assert.equal(registry.getRegisteredNativeProvider("openai-codex"), guard);
+	});
+}
+
+test("reauthorization does not clear a pending model switch", async () => {
+	const h = createHarness({ setModelResult: false });
+	let allowed = false;
+	h.ctx.model = { provider: "anthropic", id: "test" };
+	h.ctx.modelRegistry.getRegisteredNativeProvider = name => name === "openai-codex" ? { mypacHeadroomAllows: () => allowed } : undefined;
+	await h.commands.get("headroom").handler("wrap", h.ctx);
+	allowed = true;
+	await h.events.get("turn_start")({ turnIndex: 1 }, h.ctx);
+	assert.equal(h.footerEvents.at(-1).data.status, "routing_pending");
+});
+
+test("a delayed start cannot restore routing after local stop", async () => {
+	const pending = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	const h = createHarness({ service: { wrap() { started.resolve(); return pending.promise; } } });
+	const command = h.commands.get("headroom").handler;
+	const first = command("wrap", h.ctx);
+	await started.promise;
+	await command("stop", h.ctx);
+	pending.resolve({ url: "http://127.0.0.1:8888", generation: "first" });
+	await first;
+	assert.deepEqual(h.registered, []);
+});
+
+for (const routed of [false, true]) {
+	test(`status reports service transitions during stats revalidation (routed: ${routed})`, async () => {
+		for (const next of [undefined, { url: "http://127.0.0.1:8787", generation: "two", pid: 22 }]) {
+			const options = {};
+			const h = createHarness(options);
+			const command = h.commands.get("headroom").handler;
+			if (routed) await command("wrap", h.ctx);
+			else await h.service.wrap({});
+			h.notifications.length = 0;
+			options.stats = () => {
+				h.service.endpoint = next;
+				return { summary: { api_requests: 123 } };
+			};
+			await command("status", h.ctx);
+			assert.equal(h.notifications.length, 1);
+			const { message } = h.notifications[0];
+			assert.match(message, next ? /changed.*PID 22/i : /not running|unavailable/i);
+			assert.match(message, /Local route: off/);
+			assert.doesNotMatch(message, /Requests:|PID 1\)/);
+			assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+			assert.equal(h.service.endpoint, next);
+		}
+	});
+}
+
+test("a delayed status cannot overwrite a newer local stop", async () => {
+	const delayed = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	const options = {};
+	const h = createHarness(options);
+	const command = h.commands.get("headroom").handler;
+	await command("wrap", h.ctx);
+	options.stats = () => { started.resolve(); return delayed.promise; };
+	const status = command("status", h.ctx);
+	await started.promise;
+	await command("stop", h.ctx);
+	h.service.endpoint = undefined;
+	delayed.resolve({});
+	await status;
+	assert.match(h.notifications.at(-1).message, /disabled locally/);
+	assert.equal(h.footerEvents.at(-1).data.status, "not_started");
+});
+
+test("stats from a replaced service never reach the footer, including on the same port", async () => {
+	const delayed = Promise.withResolvers();
+	const options = { stats: () => ({ tokens: { input: 5, saved: 1 } }) };
+	const h = createHarness(options);
+	await h.commands.get("headroom").handler("wrap", h.ctx);
+	options.stats = () => delayed.promise;
+	const turn = h.events.get("turn_end")({}, h.ctx);
+	h.service.endpoint = { ...h.service.endpoint, generation: "two" };
+	delayed.resolve({ tokens: { input: 100, saved: 50 } });
+	await turn;
+	assert.deepEqual(h.footerEvents.at(-1).data, { status: "error" });
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+});
+
+test("shared stop reports partial unload and automatic routing cannot undo disablement", async () => {
+	const h = createHarness();
+	const command = h.commands.get("headroom").handler;
+	await command("wrap", h.ctx);
+	h.service.stop = async () => { throw Error("disabled but unload incomplete"); };
+	await command("stop --shared", h.ctx);
+	assert.match(h.notifications.at(-1).message, /disabled but unload incomplete/);
+	await h.events.get("session_start")({ reason: "reload" }, h.ctx);
+	assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
 });

@@ -82,13 +82,13 @@ function createHarness(mode = "tui", sessionManager, provider = "openai") {
 test("footer updates Headroom indicator from shared event bus", () => {
 	const harness = createHarness();
 
-	assert.match(harness.footer.render(80).join("\n"), /Headroom - \(0\/0%\)/);
+	assert.match(harness.footer.render(80).join("\n"), /Headroom - \(shared 0\/0%\)/);
 
 	const renders = harness.renderRequests;
 	harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status: "working", tokensSaved: 1234, compressionPercent: 17.6 });
 
 	assert.equal(harness.renderRequests, renders + 1);
-	assert.match(harness.footer.render(80).join("\n"), /Headroom ✓ \(1\.2k\/18%\)/);
+	assert.match(harness.footer.render(80).join("\n"), /Headroom ✓ \(shared 1\.2k\/18%\)/);
 	for (const [status, label] of [["bypassed", "bypassed"], ["routing_pending", "pending model switch"]]) {
 		harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status });
 		assert.ok(harness.footer.render(80).join("\n").includes("Headroom " + label));

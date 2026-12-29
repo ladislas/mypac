@@ -10,7 +10,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
-- Add a standalone macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. Pi routing and provider registration remain unchanged. ([#606](https://github.com/ladislas/mypac/issues/606))
+- Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
 
 - Document how to enable Pi's native Code Mode as a personal default while retaining direct tool calls and a per-invocation opt-out. Mypac does not change package consumers' settings. ([#585](https://github.com/ladislas/mypac/issues/585))
 
@@ -46,6 +46,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Rename `pac-pi-skill` to `pac-writing-for-agents` for agent-facing instruction authoring, and `pac-pi-prompt` to `pac-writing-for-pi` for Pi slash-command mechanics. Preserve mypac skill contracts and policy ownership while adding targeted upstream writing guidance. ([#531](https://github.com/ladislas/mypac/issues/531))
 
 ### Fixed
+
+- Keep Headroom running across Pi exits with a shared macOS LaunchAgent. `/headroom stop` affects only this window; use `stop --shared` to disable the service or `wrap --external --port <port>` for an independent proxy. ([#608](https://github.com/ladislas/mypac/issues/608))
 
 - Preserve provider ownership during Headroom routing changes. Keep status, notifications and footer in sync when switching models, bypassing compression for managed Codex or waiting for model reselection. ([#607](https://github.com/ladislas/mypac/issues/607))
 
