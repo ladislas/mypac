@@ -1,9 +1,9 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { buildProviderOverrides, formatStatus, getInstallGuidance, parseHeadroomArgs, type HeadroomOptions } from "./helpers.ts";
-import { HeadroomProxyManager } from "./proxy.ts";
-import { getProcessHeadroomRuntime, HeadroomRuntime, type CreateHeadroomProxy, type HeadroomProxy } from "./runtime.ts";
+import { buildProviderOverrides, formatStatus, getInstallGuidance, parseHeadroomArgs } from "./helpers.ts";
+import { controller, type Endpoint } from "./controller.ts";
+import { externalRoute, processIntent, readStats, type LocalIntent, type Route, type Wrap } from "./runtime.ts";
 import { didHeadroomStatsCountersReset, extractHeadroomStatsSnapshot, extractSessionHeadroomSavings, publishHeadroomFooterState, type HeadroomFooterState, type HeadroomFooterStatus, type HeadroomStatsSnapshot } from "./state.ts";
 
 const STATUS_KEY = "headroom";
@@ -24,14 +24,13 @@ function managedCodex(registry: Registry): Partial<ManagedCodexRouting> | undefi
 type CommandContext = ExtensionCommandContext;
 type HeadroomContext = Pick<ExtensionContext, "mode" | "hasUI" | "ui" | "model" | "modelRegistry">;
 interface HeadroomExtensionOptions {
+	service?: ReturnType<typeof controller>;
+	intent?: LocalIntent;
+	external?: typeof externalRoute;
+	stats?: typeof readStats;
 	readGlobalSettings?: () => Promise<unknown>;
 }
 type HeadroomStatus = "enabled" | "disabled" | "starting" | "error" | "routing_pending" | "bypassed";
-type CreateProxy = (options: HeadroomOptions) => HeadroomProxy;
-
-function createManagedProxy(options: HeadroomOptions): HeadroomProxyManager {
-	return new HeadroomProxyManager({ binary: options.binary, port: options.port, mode: options.mode });
-}
 
 async function readGlobalSettings(): Promise<unknown> {
 	try {
@@ -53,14 +52,15 @@ function isHeadroomAutoStartEnabled(settings: unknown): boolean {
 
 export function registerHeadroomExtension(
 	pi: ExtensionAPI,
-	createProxy: CreateProxy = createManagedProxy,
-	runtime: HeadroomRuntime = getProcessHeadroomRuntime(createProxy as CreateHeadroomProxy),
 	extensionOptions: HeadroomExtensionOptions = {},
 ): void {
-	runtime.setCreateProxy(createProxy as CreateHeadroomProxy);
+	const { service = controller(), intent = processIntent(), external = externalRoute, stats = readStats } = extensionOptions;
+	let active: Route | undefined;
 	const readSettings = extensionOptions.readGlobalSettings ?? readGlobalSettings;
 	const registrations = new Map<string, NonNullable<ReturnType<Registry["getRegisteredProviderConfig"]>>>();
+	let operation = 0;
 	let routingRevision = 0;
+	let statsRevision = 0;
 	let pendingReselection = false;
 	let lastFooterStatus: HeadroomFooterStatus = "not_started";
 	let sessionBaselineStats: HeadroomStatsSnapshot | null = null;
@@ -101,14 +101,6 @@ export function registerHeadroomExtension(
 		if (ctx.hasUI) ctx.ui.notify(message, level);
 	}
 
-	async function checkBashExclusion(ctx: HeadroomContext, proxy: HeadroomProxy): Promise<void> {
-		const health = await proxy.health().catch(() => undefined) as { config?: { exclude_tools?: unknown } } | undefined;
-		const tools = health?.config?.exclude_tools;
-		if (!Array.isArray(tools) || !tools.includes("bash")) {
-			notify(ctx, "Codex workaround not fully active: the proxy did not confirm that bash is excluded from lossy compression.", "warning");
-		}
-	}
-
 	function setWorkingMessage(ctx: HeadroomContext, message: string | undefined): void {
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setWorkingMessage(message);
@@ -122,7 +114,7 @@ export function registerHeadroomExtension(
 	}
 
 	function routingState({ model, modelRegistry }: Pick<HeadroomContext, "model" | "modelRegistry">) {
-		if (!runtime.isEnabled) return "disabled";
+		if (!active) return "disabled";
 		if (model && !owns(modelRegistry, model.provider)) return "bypassed";
 		return pendingReselection ? "routing_pending" : "enabled";
 	}
@@ -181,19 +173,6 @@ export function registerHeadroomExtension(
 		for (const provider of registrations.keys()) removeOverride(registry, provider);
 	}
 
-	function isMissingBinaryError(error: Error): boolean {
-		return (error as NodeJS.ErrnoException).code === "ENOENT";
-	}
-
-	function isSamePortReconfiguration(options: HeadroomOptions): boolean {
-		return Boolean(
-			runtime.isEnabled
-				&& runtime.activeOptions
-				&& runtime.activeOptions.port === options.port
-				&& (runtime.activeOptions.mode !== options.mode || runtime.activeOptions.binary !== options.binary),
-		);
-	}
-
 	function extractCurrentSessionHeadroomSavings(stats: unknown): Pick<HeadroomFooterState, "tokensSaved" | "compressionPercent"> {
 		const currentStats = extractHeadroomStatsSnapshot(stats);
 		if (currentStats && (!sessionBaselineStats || didHeadroomStatsCountersReset(currentStats, sessionBaselineStats))) {
@@ -202,273 +181,241 @@ export function registerHeadroomExtension(
 		return extractSessionHeadroomSavings(stats, sessionBaselineStats);
 	}
 
-	async function refreshHeadroomStats(ctx: Pick<HeadroomContext, "model" | "modelRegistry">, status: "working" | "error" = lastFooterStatus === "error" ? "error" : "working"): Promise<void> {
-		const proxy = runtime.activeProxy;
-		const routing = routingState(ctx);
-		if (!proxy || routing === "disabled") return;
-		if (routing !== "enabled") {
-			publishFooterState({ status: routing });
-			return;
-		}
-		const revision = routingRevision;
-		const stats = await proxy.stats().catch(() => undefined);
-		if (revision !== routingRevision || proxy !== runtime.activeProxy || routingState(ctx) !== "enabled") return;
-		publishFooterState(stats ? { status, ...extractCurrentSessionHeadroomSavings(stats) } : { status });
+	function portOf(route: Route) {
+		return Number(new URL(route.endpoint.url).port || 80);
 	}
 
-	async function reselectForRouting(ctx: HeadroomContext) {
-		pendingReselection = !(await reselectCurrentModel(ctx));
+	async function current(route: Route) {
+		if (route.kind === "external") return true;
+		const endpoint = await service.inspect().catch(() => undefined);
+		return endpoint?.generation === route.endpoint.generation;
+	}
+
+	function clear(ctx: HeadroomContext, status: "not_started" | "error") {
+		routingRevision++;
+		active = undefined;
+		pendingReselection = false;
+		sessionBaselineStats = null;
+		setStatus(ctx, status === "error" ? "error" : "disabled");
+		publishFooterState({ status });
+		removeProviderOverrides(ctx.modelRegistry);
+	}
+
+	async function refreshHeadroomStats(ctx: HeadroomContext, status: "working" | "error" = lastFooterStatus === "error" ? "error" : "working") {
+		const route = active;
+		const routing = routingState(ctx);
+		if (!route || routing === "disabled") return;
+		const revision = routingRevision;
+		const request = ++statsRevision;
+		const snapshot = routing === "enabled" ? await stats(route.endpoint.url).catch(() => undefined) : undefined;
+		const valid = await current(route);
+		if (request !== statsRevision || revision !== routingRevision || route !== active) return;
+		if (!valid) {
+			clear(ctx, "error");
+			return;
+		}
+		const latest = routingState(ctx);
+		if (latest === "bypassed" || latest === "routing_pending") publishFooterState({ status: latest });
+		if (latest === "enabled") {
+			publishFooterState(snapshot ? { status, ...extractCurrentSessionHeadroomSavings(snapshot) } : { status });
+			return snapshot;
+		}
+	}
+
+	async function bind(ctx: HeadroomContext, route: Route, options: Wrap, announce: boolean) {
+		const previous = active;
+		routingRevision++;
+		try {
+			applyProviderOverrides(portOf(route), ctx.modelRegistry);
+		} catch (error) {
+			notify(ctx, `Failed to register Headroom routing: ${error}`, "error");
+			try {
+				const revision = routingRevision;
+				const valid = previous && await current(previous);
+				if (revision !== routingRevision) return;
+				if (valid) {
+					applyProviderOverrides(portOf(previous), ctx.modelRegistry);
+					setStatus(ctx, routingState(ctx));
+					await refreshHeadroomStats(ctx);
+				} else clear(ctx, "error");
+			} catch (rollback) {
+				notify(ctx, `Failed to restore Headroom routing: ${rollback}`, "error");
+				clear(ctx, "error");
+			}
+			return;
+		}
+		active = route;
+		intent.choice = options;
+		sessionBaselineStats = null;
+		const selected = await reselectCurrentModel(ctx);
+		if (route !== active) return;
+		pendingReselection = !selected;
 		routingRevision++;
 		const routing = routingState(ctx);
 		setStatus(ctx, routing);
-		return routing;
-	}
-
-	async function restoreProviderOverridesAfterFailure(ctx: HeadroomContext): Promise<void> {
-		try {
-			if (runtime.isEnabled && runtime.activeOptions) {
-				applyProviderOverrides(runtime.activeOptions.port, ctx.modelRegistry);
-			} else {
-				removeProviderOverrides(ctx.modelRegistry);
-			}
-		} catch (error) {
-			const failureDetail = error instanceof Error ? error.message : String(error);
-			notify(ctx, `Failed to restore Headroom routing: ${failureDetail}`, "error");
-		}
-	}
-
-	async function handleWrap(options: HeadroomOptions, ctx: CommandContext): Promise<void> {
-		setStatus(ctx, "starting");
-		notify(ctx, `Starting Headroom proxy on port ${options.port}...`, "info");
-		setWorkingMessage(ctx, "Starting Headroom proxy...");
-		try {
-			await ctx.waitForIdle();
-
-			if (isSamePortReconfiguration(options)) {
-				notify(ctx, "Headroom is already enabled on this port with different mode or binary settings; run `/headroom stop` first or choose a different port.", "error");
-				setStatus(ctx, routingState(ctx));
-				return;
-			}
-
-			const attempt = runtime.prepareWrap(options);
-			const result = await attempt.proxy.ensureRunning((message) => {
-				if (ctx.hasUI) {
-					ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
-					setWorkingMessage(ctx, message);
-				}
-			});
-
-			if (!result.ok) {
-				await runtime.abandonFailedWrap(attempt);
-				const keepExistingRouting = runtime.isEnabled && attempt.shouldReplaceProxy;
-				if (!keepExistingRouting) {
-					removeProviderOverrides(ctx.modelRegistry);
-					await runtime.clearRoutingState();
-					publishFooterState({ status: "not_started" });
-					await reselectCurrentModel(ctx);
-				}
-				setStatus(ctx, keepExistingRouting ? routingState(ctx) : "error");
-				if (!keepExistingRouting) publishFooterState({ status: "error" });
-				const message = isMissingBinaryError(result.error)
-					? getInstallGuidance(options.binary)
-					: `Failed to start Headroom proxy: ${result.error.message}`;
-				notify(ctx, message, "error");
-				return;
-			}
-
-			try {
-				applyProviderOverrides(options.port, ctx.modelRegistry);
-				await runtime.commitWrap(options, attempt);
-			} catch (error) {
-				await runtime.abandonFailedWrap(attempt);
-				await restoreProviderOverridesAfterFailure(ctx);
-				const failureDetail = error instanceof Error ? error.message : String(error);
-				notify(ctx, `Failed to register Headroom routing: ${failureDetail}`, "error");
-				setStatus(ctx, runtime.isEnabled ? routingState(ctx) : "error");
-				return;
-			}
-			sessionBaselineStats = null;
-			const routing = await reselectForRouting(ctx);
+		if (announce) {
 			const label = routing === "routing_pending" ? "pending model switch" : routing;
-			const details = [
-				`Headroom ${label} on ${attempt.proxy.baseUrl}`,
-				routingDetails(ctx),
-				`Proxy: ${result.managed ? "managed by this Pi session" : "externally detected"}`,
-			];
-			notify(ctx, details.join("\n"), routing === "routing_pending" ? "warning" : "info");
-			await refreshHeadroomStats(ctx, "working");
-			await checkBashExclusion(ctx, attempt.proxy);
-		} finally {
-			setWorkingMessage(ctx, undefined);
+			notify(ctx, `Headroom ${label} on ${route.endpoint.url} (${route.kind})\n${routingDetails(ctx)}`, selected ? "info" : "warning");
 		}
-	}
-
-	async function handleStop(ctx: CommandContext): Promise<void> {
-		await ctx.waitForIdle();
-		const wasEnabled = runtime.isEnabled;
-		routingRevision++;
-		pendingReselection = false;
-		removeProviderOverrides(ctx.modelRegistry);
-		sessionBaselineStats = null;
-		publishFooterState({ status: "not_started" });
-		await runtime.stop();
-		if (wasEnabled) await reselectCurrentModel(ctx);
-		setStatus(ctx, "disabled");
-		if (wasEnabled) notify(ctx, "Headroom disabled; provider routing restored.", "info");
-	}
-
-	async function handleStatus(options: HeadroomOptions, ctx: CommandContext): Promise<void> {
-		const revision = routingRevision;
-		const proxy = runtime.activeProxy ?? createProxy(options);
-		const [health, proxyStats] = await Promise.all([
-			proxy.health().catch(() => undefined),
-			proxy.stats().catch(() => undefined),
-		]);
-		if (revision !== routingRevision) return;
-		const routing = routingState(ctx);
-		const stats = routing === "enabled" || routing === "disabled" ? proxyStats : undefined;
-		if (routing === "bypassed" || routing === "routing_pending") {
-			publishFooterState({ status: routing });
-		} else if (routing === "enabled" && proxy === runtime.activeProxy) {
-			const nextFooterStatus = health ? "working" : "error";
-			publishFooterState(stats ? { status: nextFooterStatus, ...extractCurrentSessionHeadroomSavings(stats) } : { status: nextFooterStatus });
+		if (route.kind === "external" && !route.bash) {
+			notify(ctx, "Codex workaround not fully active: the external proxy did not confirm that bash is excluded from lossy compression.", "warning");
 		}
-		notify(
-			ctx,
-			formatStatus({
-				routing,
-				managed: proxy.isManaged,
-				baseUrl: proxy.baseUrl,
-				health,
-				stats,
-			}) + "\n" + routingDetails(ctx),
-			health ? "info" : "warning",
-		);
-	}
-
-	async function handleAutoStart(ctx: ExtensionContext): Promise<void> {
-		if (ctx.mode !== "tui" || runtime.isEnabled) return;
-		let settings: unknown;
-		try {
-			settings = await readSettings();
-		} catch {
-			return;
-		}
-		if (!isHeadroomAutoStartEnabled(settings)) return;
-
-		let options: HeadroomOptions;
-		try {
-			options = parseHeadroomArgs("wrap");
-		} catch (error) {
-			const failureDetail = error instanceof Error ? error.message : String(error);
-			setStatus(ctx, "error");
-			publishFooterState({ status: "error" });
-			notify(ctx, `Headroom is enabled but startup options are invalid: ${failureDetail}`, "error");
-			return;
-		}
-		setStatus(ctx, "starting");
-		const attempt = runtime.prepareWrap(options);
-		const result = await attempt.proxy.ensureRunning((message) => {
-			if (ctx.hasUI) ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("dim", `⏳ ${message}`));
-		});
-
-		if (!result.ok) {
-			await runtime.abandonFailedWrap(attempt);
-			removeProviderOverrides(ctx.modelRegistry);
-			await runtime.clearRoutingState();
-			setStatus(ctx, "error");
-			publishFooterState({ status: "error" });
-			const message = isMissingBinaryError(result.error)
-				? `Headroom is enabled but the \`${options.binary}\` binary was not found. Install it or set headroom.enabled to false.`
-				: `Headroom is enabled but failed to start: ${result.error.message}`;
-			notify(ctx, message, "error");
-			return;
-		}
-
-		try {
-			applyProviderOverrides(options.port, ctx.modelRegistry);
-			await runtime.commitWrap(options, attempt);
-		} catch (error) {
-			await runtime.abandonFailedWrap(attempt);
-			removeProviderOverrides(ctx.modelRegistry);
-			await runtime.clearRoutingState();
-			setStatus(ctx, "error");
-			publishFooterState({ status: "error" });
-			const failureDetail = error instanceof Error ? error.message : String(error);
-			notify(ctx, `Headroom is enabled but failed to register routing: ${failureDetail}`, "error");
-			return;
-		}
-
-		await checkBashExclusion(ctx, attempt.proxy);
-		sessionBaselineStats = null;
-		await reselectForRouting(ctx);
 		await refreshHeadroomStats(ctx, "working");
 	}
 
-	pi.registerCommand("headroom", {
-		description: "Route Pi providers through Headroom. Usage: /headroom wrap|stop|status [--port <port>] [--mode token|cache] [--bin <headroom>]",
-		handler: async (args, ctx) => {
-			let options: HeadroomOptions;
-			try {
-				options = parseHeadroomArgs(args);
-			} catch (error) {
-				notify(ctx, error instanceof Error ? error.message : String(error), "error");
-				return;
+	async function wrap(ctx: HeadroomContext, options: Wrap, explicit: boolean) {
+		const attempt = ++operation;
+		if (!explicit) setStatus(ctx, "starting");
+		const previous = active;
+		let route: Route;
+		try {
+			if (options.external) route = await external(options.port);
+			else {
+				const { action, external, ...settings } = options;
+				const endpoint = explicit ? await service.wrap(settings) : await service.ensure(settings);
+				route = { kind: "managed", endpoint };
 			}
+		} catch (error) {
+			const valid = previous && await current(previous);
+			if (attempt !== operation) return;
+			if (valid) setStatus(ctx, routingState(ctx));
+			else {
+				clear(ctx, "error");
+				if (previous) await reselectCurrentModel(ctx);
+			}
+			let message = String(error);
+			if (!options.external && (error as NodeJS.ErrnoException).code === "ENOENT") message = getInstallGuidance(options.binary);
+			if (message.includes("GUI launchd unavailable")) message += ". Use /headroom wrap --external --port <port> with a trusted proxy.";
+			notify(ctx, message, "error");
+			return;
+		}
+		if (attempt === operation) await bind(ctx, route, options, explicit);
+	}
 
-			if (options.action === "wrap") {
-				await handleWrap(options, ctx);
-				return;
-			}
-			if (options.action === "stop") {
-				await handleStop(ctx);
-				return;
-			}
-			await handleStatus(options, ctx);
+	// Never replay a provider request. Recheck the guard even on an external
+	// route; a new managed generation must still satisfy this window's options.
+	async function reconcile(ctx: HeadroomContext) {
+		const choice = intent.choice;
+		if (!choice || choice === "off") return;
+		const guard = managedCodex(ctx.modelRegistry);
+		const count = registrations.size;
+		for (const name of registrations.keys()) {
+			if (!owns(ctx.modelRegistry, name) || guard?.mypacHeadroomAllows?.(name) === false) removeOverride(ctx.modelRegistry, name);
+		}
+		if (count !== registrations.size) {
+			routingRevision++;
+			setStatus(ctx, routingState(ctx));
+			await refreshHeadroomStats(ctx);
+		}
+		if (choice.external || intent.choice !== choice) return;
+		const revision = routingRevision;
+		const endpoint = await service.inspect().catch(() => undefined);
+		if (revision !== routingRevision) return;
+		if (active?.kind === "managed" && active.endpoint.generation === endpoint?.generation) return;
+		if (active) clear(ctx, "error");
+		if (endpoint) await wrap(ctx, choice, false);
+	}
+
+	async function handleStop(ctx: CommandContext, shared: boolean) {
+		await ctx.waitForIdle();
+		operation++;
+		const externalSelected = intent.choice && intent.choice !== "off" && intent.choice.external;
+		if (!shared || !externalSelected) {
+			intent.choice = "off";
+			const wasEnabled = !!active;
+			clear(ctx, "not_started");
+			if (wasEnabled) await reselectCurrentModel(ctx);
+			if (wasEnabled && !shared) notify(ctx, "Headroom disabled locally; provider routing restored.", "info");
+		}
+		if (shared) {
+			await service.stop();
+			notify(ctx, "Shared Headroom disabled and unloaded.", "info");
+		}
+	}
+
+	async function handleStatus(ctx: CommandContext) {
+		const revision = routingRevision;
+		let endpoint: Endpoint | undefined;
+		let shared: string;
+		try {
+			endpoint = await service.inspect();
+			shared = endpoint ? `ready at ${endpoint.url} (PID ${endpoint.pid})` : "not running or not ready";
+		} catch (error) { shared = String(error); }
+		if (revision !== routingRevision) return;
+		if (active?.kind === "managed" && active.endpoint.generation !== endpoint?.generation) clear(ctx, "error");
+		const route = active;
+		const before = routingRevision;
+		const health = route?.kind === "external"
+			? await external(portOf(route)).then(() => ({ status: "healthy" }), () => undefined)
+			: endpoint && { status: "healthy", version: endpoint.version };
+		if (before !== routingRevision) return;
+		let snapshot = await refreshHeadroomStats(ctx, health ? "working" : "error");
+		if (!route && endpoint) {
+			snapshot = await stats(endpoint.url).catch(() => undefined);
+			if (!await current({ kind: "managed", endpoint })) return;
+		}
+		if (before !== routingRevision) return;
+		notify(ctx, formatStatus({
+			routing: routingState(ctx), shared, local: route?.kind ?? "off",
+			baseUrl: route?.endpoint.url ?? endpoint?.url, health, stats: snapshot,
+		}) + "\n" + routingDetails(ctx), health ? "info" : "warning");
+	}
+
+	pi.registerCommand("headroom", {
+		description: "Route Pi providers: /headroom wrap [--port <port>] [--mode token|cache] [--bin <headroom>] | wrap --external --port <port> | stop [--shared] | status",
+		handler: async (args, ctx) => {
+			try {
+				const options = parseHeadroomArgs(args);
+				if (options.action === "status") await handleStatus(ctx);
+				else if (options.action === "stop") await handleStop(ctx, !!options.shared);
+				else {
+					setStatus(ctx, "starting");
+					notify(ctx, "Starting Headroom proxy routing...", "info");
+					setWorkingMessage(ctx, "Starting Headroom proxy...");
+					try {
+						await ctx.waitForIdle();
+						await wrap(ctx, options, true);
+					} finally { setWorkingMessage(ctx, undefined); }
+				}
+			} catch (error) { notify(ctx, String(error), "error"); }
 		},
 	});
 
 	pi.on("model_select", async (event, ctx) => {
-		if (!runtime.isEnabled) return;
+		if (!active) return;
 		routingRevision++;
 		pendingReselection = false;
-		const selection = { model: event.model, modelRegistry: ctx.modelRegistry };
-		const routing = routingState(selection);
-		setStatus(ctx, routing);
-		if (routing === "enabled" && lastFooterStatus !== "working") publishFooterState({ status: "working" });
-		await refreshHeadroomStats(selection, "working");
+		const selection = { ...ctx, model: event.model, modelRegistry: ctx.modelRegistry };
+		setStatus(ctx, routingState(selection));
+		await refreshHeadroomStats(ctx, "working");
 	});
 
-	pi.on("turn_end", async (_event, ctx) => {
-		await refreshHeadroomStats(ctx);
+	pi.on("before_agent_start", async (_event, ctx) => { await reconcile(ctx); });
+	pi.on("turn_start", async (event, ctx) => {
+		if (event.turnIndex > 0) await reconcile(ctx);
 	});
+	pi.on("turn_end", async (_event, ctx) => { await refreshHeadroomStats(ctx); });
 
 	pi.on("session_start", async (_event, ctx) => {
-		if (!runtime.isEnabled) {
-			await handleAutoStart(ctx);
-			return;
+		if (intent.choice === "off") return;
+		let options = intent.choice;
+		if (!options) {
+			if (ctx.mode !== "tui" || !isHeadroomAutoStartEnabled(await readSettings().catch(() => undefined))) return;
+			try {
+				options = parseHeadroomArgs("wrap") as Wrap;
+			} catch (error) {
+				clear(ctx, "error");
+				notify(ctx, `Headroom is enabled but startup options are invalid: ${error}`, "error");
+				return;
+			}
 		}
-		if (!runtime.activeOptions || !runtime.activeProxy) return;
-		try {
-			applyProviderOverrides(runtime.activeOptions.port, ctx.modelRegistry);
-			await reselectForRouting(ctx);
-			await refreshHeadroomStats(ctx, "working");
-			await checkBashExclusion(ctx, runtime.activeProxy);
-		} catch (error) {
-			const failureDetail = error instanceof Error ? error.message : String(error);
-			notify(ctx, `Failed to restore Headroom routing: ${failureDetail}`, "error");
-			setStatus(ctx, "error");
-			publishFooterState({ status: "error" });
-		}
+		await wrap(ctx, options, false);
 	});
 
 	pi.on("session_shutdown", async (event, ctx) => {
-		routingRevision++;
-		pendingReselection = false;
-		removeProviderOverrides(ctx.modelRegistry);
-		publishFooterState({ status: "not_started" });
-		if (SESSION_HANDOFF_REASONS.has(event?.reason)) return;
-		await runtime.stop();
+		operation++;
+		clear(ctx, "not_started");
+		if (!SESSION_HANDOFF_REASONS.has(event.reason)) intent.choice = undefined;
 	});
 }
 

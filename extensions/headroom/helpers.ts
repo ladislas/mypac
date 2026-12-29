@@ -1,107 +1,71 @@
 import { streamSimpleOpenAICodexResponses as streamCodex } from "@earendil-works/pi-ai/compat";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 
+import type { Settings } from "./launch-agent.ts";
+
 export type HeadroomMode = "token" | "cache";
 export type HeadroomAction = "wrap" | "stop" | "status";
 
-export interface HeadroomOptions {
-	action: HeadroomAction;
-	port: number;
-	mode: HeadroomMode;
-	binary: string;
-}
+export type HeadroomOptions =
+	| { action: "status" }
+	| { action: "stop"; shared?: true }
+	| { action: "wrap"; external: true; port: number }
+	| ({ action: "wrap"; external?: false } & Partial<Settings>);
 
 export interface ProviderOverride {
 	provider: "openai-codex" | "openai" | "anthropic";
 	config: ProviderConfig;
 }
 
-export const DEFAULT_HEADROOM_PORT = 8787;
-export const DEFAULT_HEADROOM_MODE: HeadroomMode = "token";
-export const DEFAULT_HEADROOM_BINARY = "headroom";
-
 export function parseHeadroomArgs(args: string, env: NodeJS.ProcessEnv = process.env): HeadroomOptions {
 	const tokens = tokenizeArgs(args);
 	const action = parseAction(tokens.shift());
-	let port = DEFAULT_HEADROOM_PORT;
-	let mode = DEFAULT_HEADROOM_MODE;
-	let invalidEnvPort = false;
-	let invalidEnvMode = false;
-	let hasPortOverride = false;
-	let hasModeOverride = false;
-	const envPort = env.HEADROOM_PORT?.trim();
-	if (envPort) {
-		const parsed = parsePort(envPort);
-		if (parsed) port = parsed;
-		else invalidEnvPort = true;
-	}
-	const envMode = env.HEADROOM_MODE?.trim();
-	if (envMode) {
-		const parsed = parseMode(envMode);
-		if (parsed) mode = parsed;
-		else invalidEnvMode = true;
-	}
-	let binary = env.HEADROOM_BIN?.trim() || DEFAULT_HEADROOM_BINARY;
-
-	for (let index = 0; index < tokens.length; index++) {
-		const token = tokens[index];
-		if (token === "--port" || token === "-p") {
-			const value = tokens[++index];
-			const parsed = parsePort(value);
-			if (!parsed) throw new Error("--port requires a valid port number");
-			port = parsed;
-			hasPortOverride = true;
-			continue;
-		}
-		if (token?.startsWith("--port=")) {
-			const parsed = parsePort(token.slice("--port=".length));
-			if (!parsed) throw new Error("--port requires a valid port number");
-			port = parsed;
-			hasPortOverride = true;
-			continue;
-		}
-		if (token === "--mode") {
-			const parsed = parseMode(tokens[++index]);
-			if (!parsed) throw new Error("--mode must be token or cache");
-			mode = parsed;
-			hasModeOverride = true;
-			continue;
-		}
-		if (token?.startsWith("--mode=")) {
-			const parsed = parseMode(token.slice("--mode=".length));
-			if (!parsed) throw new Error("--mode must be token or cache");
-			mode = parsed;
-			hasModeOverride = true;
-			continue;
-		}
-		if (token === "--bin" || token === "--binary") {
-			const value = tokens[++index]?.trim();
-			if (!value) throw new Error(`${token} requires binary path or command`);
-			binary = value;
-			continue;
-		}
-		if (token?.startsWith("--bin=")) {
-			const value = token.slice("--bin=".length).trim();
-			if (!value) throw new Error("--bin requires binary path or command");
-			binary = value;
-			continue;
-		}
-		if (token?.startsWith("--binary=")) {
-			const value = token.slice("--binary=".length).trim();
-			if (!value) throw new Error("--binary requires binary path or command");
-			binary = value;
-			continue;
-		}
-		if (token) throw new Error(`Unknown /headroom option: ${token}`);
+	if (action === "stop" && tokens.length === 1 && tokens[0] === "--shared") return { action, shared: true };
+	if (action !== "wrap") {
+		if (tokens.length) throw Error("Usage: /headroom status or /headroom stop [--shared]");
+		return { action };
 	}
 
-	if (action === "wrap" && invalidEnvPort && !hasPortOverride) throw new Error("HEADROOM_PORT must be a valid port number");
-	if (action === "wrap" && invalidEnvMode && !hasModeOverride) throw new Error("HEADROOM_MODE must be token or cache");
-
-	return { action, port, mode, binary };
-}
-export function buildProxyArgs(options: Pick<HeadroomOptions, "port" | "mode">): string[] {
-	return ["proxy", "--port", String(options.port), "--mode", options.mode];
+	const settings: Partial<Settings> = {};
+	let external = false;
+	while (tokens.length) {
+		const token = tokens.shift()!;
+		if (token === "--external") {
+			external = true;
+			continue;
+		}
+		const [flag, inline] = token.split(/=(.*)/s);
+		const value = (inline ?? tokens.shift())?.trim();
+		if (flag === "--port" || flag === "-p") {
+			const port = parsePort(value);
+			if (!port) throw Error("--port requires a valid port number");
+			settings.port = port;
+		} else if (flag === "--mode") {
+			const mode = parseMode(value);
+			if (!mode) throw Error("--mode must be token or cache");
+			settings.mode = mode;
+		} else if (flag === "--bin" || flag === "--binary") {
+			if (!value || value.startsWith("-")) throw Error("--bin requires an absolute binary path");
+			settings.binary = value;
+		} else throw Error(`Unknown /headroom option: ${token}`);
+	}
+	if (external) {
+		if (!settings.port || settings.mode || settings.binary) throw Error("Usage: /headroom wrap --external --port <port>");
+		return { action, external, port: settings.port };
+	}
+	if (!settings.port && env.HEADROOM_PORT?.trim()) {
+		const port = parsePort(env.HEADROOM_PORT.trim());
+		if (!port) throw Error("HEADROOM_PORT must be a valid port number");
+		settings.port = port;
+	}
+	if (!settings.mode && env.HEADROOM_MODE?.trim()) {
+		const mode = parseMode(env.HEADROOM_MODE.trim());
+		if (!mode) throw Error("HEADROOM_MODE must be token or cache");
+		settings.mode = mode;
+	}
+	if (!settings.binary && env.HEADROOM_BIN?.trim()) settings.binary = env.HEADROOM_BIN.trim();
+	if (env.HEADROOM_EXCLUDE_TOOLS !== undefined) settings.exclusions = env.HEADROOM_EXCLUDE_TOOLS.split(",");
+	return { action, ...settings };
 }
 
 export function buildProviderOverrides(port: number, host = "127.0.0.1", codex = streamCodex): ProviderOverride[] {
@@ -120,30 +84,26 @@ export function buildProviderOverrides(port: number, host = "127.0.0.1", codex =
 	];
 }
 
-export function getInstallGuidance(binary = DEFAULT_HEADROOM_BINARY): string {
-	return [
-		`Headroom binary not found: ${binary}`,
-		"Install Headroom with uv, then try /headroom wrap again:",
-		"",
-		"  uv tool install --python 3.14 'headroom-ai[proxy]'",
-		"",
-		"If already installed, ensure the headroom command is on PATH or set HEADROOM_BIN.",
-	].join("\n");
+export function getInstallGuidance(binary = "headroom"): string {
+	return `Headroom binary not found: ${binary}. Check mise which headroom, run mise run --skip-tools sync or pass --bin /absolute/path/to/headroom.`;
 }
 
 export function formatStatus(input: {
 	routing: "enabled" | "disabled" | "bypassed" | "routing_pending";
-	managed: boolean;
-	baseUrl: string;
+	shared: string;
+	local: string;
+	baseUrl?: string;
 	health?: unknown;
 	stats?: unknown;
 }): string {
 	const lines = [
 		`Headroom: ${input.routing === "routing_pending" ? "pending model switch" : input.routing}`,
-		`Proxy: ${input.managed ? "managed by Pi" : "external or not managed"}`,
-		`URL: ${input.baseUrl}`,
+		`Shared service: ${input.shared}`,
+		`Local route: ${input.local}`,
 	];
 
+	if (!input.baseUrl) return lines.join("\n");
+	lines.push(`URL: ${input.baseUrl}`);
 	const health = input.health as { status?: unknown; ready?: unknown; version?: unknown } | undefined;
 	if (health) {
 		lines.push(`Health: ${String(health.status ?? "unknown")}${health.ready === false ? " (not ready)" : ""}`);
@@ -154,6 +114,7 @@ export function formatStatus(input: {
 
 	const stats = input.stats as { summary?: { api_requests?: unknown; compression?: { total_tokens_removed?: unknown; avg_compression_pct?: unknown } } } | undefined;
 	if (stats?.summary) {
+		lines.push("Service-wide statistics (all clients):");
 		lines.push(`Requests: ${String(stats.summary.api_requests ?? 0)}`);
 		const compression = stats.summary.compression;
 		if (compression) {

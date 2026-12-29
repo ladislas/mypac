@@ -169,7 +169,7 @@ test("headroom indicator renders on provider usage line with savings", () => {
 	const usageLine = lines.find((line) => line.includes("Codex usage"));
 	assert.ok(usageLine);
 	assert.match(usageLine, /^Codex usage · 5h ━{7}─{3} 71% 21m · 7d ━{10} 95%/);
-	assert.match(usageLine, /Headroom ✓ \(1\.2k\/18%\)$/);
+	assert.match(usageLine, /Headroom ✓ \(shared 1\.2k\/18%\)$/);
 	assert.ok(usageLine.includes("   Headroom"));
 });
 
@@ -185,7 +185,7 @@ test("headroom indicator renders not-started state", () => {
 		theme,
 	);
 
-	assert.match(lines.join("\n"), /Headroom - \(0\/0%\)/);
+	assert.match(lines.join("\n"), /Headroom - \(shared 0\/0%\)/);
 });
 
 test("right-only headroom line does not start with a separator when narrow", () => {
