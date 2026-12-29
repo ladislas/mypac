@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createModels, lazyStream, type Api, type AssistantMessageEventStream, type Model, type Models, type ProviderHeaders, type StreamOptions } from "@earendil-works/pi-ai";
+import { createModels, lazyStream, type Api, type AssistantMessageEventStream, type Model, type Models, type StreamOptions } from "@earendil-works/pi-ai";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -19,9 +19,10 @@ interface Dependencies {
 type Selection = Readonly<{ slot: string; accountId: string; repository: string | null; generation: number }>;
 type Work = { selection: Selection; active: boolean };
 
-function checkHeaders(headers?: ProviderHeaders) {
-	for (const name of Object.keys(headers ?? {})) {
-		if (/^(authorization|proxy-authorization|chatgpt-account-id|host|cookie|x-api-key|openai-organization|openai-project)$/i.test(name)) {
+function checkHeaders(names: Iterable<string>, source: "caller" | "native") {
+	for (const name of names) {
+		if (/^(proxy-authorization|host|cookie|x-api-key|openai-organization|openai-project)$/i.test(name)
+			|| (source === "caller" && /^(authorization|chatgpt-account-id)$/i.test(name))) {
 			throw new Error("Managed Codex does not accept caller identity headers");
 		}
 	}
@@ -112,21 +113,23 @@ export function createCodexGuard(deps: Dependencies) {
 			|| options.fetch || options.disableContinuation || (options.apiKey !== undefined && options.apiKey !== apiKey)) {
 			throw new Error("Invalid managed Codex route or credential");
 		}
-		checkHeaders(model.headers);
-		checkHeaders(options.headers);
+		checkHeaders(Object.keys(model.headers ?? {}), "caller");
+		checkHeaders(Object.keys(options.headers ?? {}), "caller");
 		const guardedFetch: typeof fetch = async (url, init) => {
+			// Pi builds SSE headers after onPayload. Validate and send the same snapshot.
 			const headers = new Headers(init?.headers);
-			// Pi retries network failures. Policy failures must terminate the retry loop.
 			try {
+				checkHeaders(headers.keys(), "native");
 				if (url !== `${native.baseUrl}/codex/responses` || headers.get("authorization") !== `Bearer ${apiKey}`
 					|| headers.get("chatgpt-account-id") !== work?.selection.accountId || validate(work) !== apiKey) {
 					throw new Error("Invalid Codex attempt");
 				}
 			} catch {
+				// Pi retries network failures, but must not retry a policy denial.
 				throw new DOMException("Invalid Codex attempt", "AbortError");
 			}
 			init?.signal?.throwIfAborted();
-			return deps.fetch(url, { ...init, redirect: "error" });
+			return deps.fetch(url, { ...init, headers, redirect: "error" });
 		};
 		return { ...options, apiKey, transport: "sse" as const, fetch: guardedFetch };
 	}

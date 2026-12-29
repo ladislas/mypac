@@ -10,7 +10,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
-- Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
+- Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
 
 - Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
 
