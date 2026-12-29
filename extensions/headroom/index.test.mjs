@@ -6,6 +6,7 @@ import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { registerHeadroomExtension } from "./index.ts";
+import { createCodexGuard } from "../../lib/codex-guard.ts";
 import { HEADROOM_FOOTER_STATE_EVENT } from "./state.ts";
 
 function createHarness(harnessOptions = {}) {
@@ -94,6 +95,26 @@ function createHarness(harnessOptions = {}) {
 	});
 	return { commands, events, registered, unregistered, selectedModels, selectedThinkingLevels, notifications, statuses, service, footerEvents, calls, ctx, intent };
 }
+
+test("external wrap respects the pending Codex guard and its repository restriction", async t => {
+	const dir = await mkdtemp(join(tmpdir(), "headroom-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const registry = new ModelRegistry(await ModelRuntime.create({
+		authPath: join(dir, "auth.json"), modelsPath: null, modelsStorePath: join(dir, "models"),
+	}));
+	const guard = createCodexGuard({
+		session: { isIdle: true, isRetrying: false, pendingMessageCount: 0, agent: { hasQueuedMessages: () => false } },
+		repository: () => "bound", resolve: assert.fail, fetch: assert.fail,
+	});
+	registry.registerProvider(guard.provider);
+	const { commands, ctx } = createHarness({ modelRegistry: registry });
+	await commands.get("headroom").handler("wrap --external --port 9999", ctx);
+	assert.equal(registry.getRegisteredNativeProvider("openai-codex"), guard.provider);
+	assert.equal(registry.getRegisteredProviderConfig("openai"), undefined);
+	const [model] = guard.provider.getModels();
+	const result = await registry.streamSimple(registry.find(model.provider, model.id), { messages: [] }).result();
+	assert.equal(result.stopReason, "error");
+});
 
 test("managed Codex stays direct across external wrap, reload, session switch, stop and exit", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "headroom-"));
