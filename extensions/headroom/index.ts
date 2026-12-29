@@ -7,11 +7,22 @@ import { getProcessHeadroomRuntime, HeadroomRuntime, type CreateHeadroomProxy, t
 import { didHeadroomStatsCountersReset, extractHeadroomStatsSnapshot, extractSessionHeadroomSavings, publishHeadroomFooterState, type HeadroomFooterState, type HeadroomFooterStatus, type HeadroomStatsSnapshot } from "./state.ts";
 
 const STATUS_KEY = "headroom";
-const SUPPORTED_PROVIDERS = ["openai-codex", "openai", "anthropic"] as const;
 const SESSION_HANDOFF_REASONS = new Set(["new", "resume", "fork", "reload"]);
 
+// The native Codex guard always owns its route. It can deny other routes
+// synchronously without exposing account state to Headroom.
+export interface ManagedCodexRouting {
+	mypacHeadroomAllows(provider: string): boolean;
+}
+
+type Registry = ExtensionContext["modelRegistry"];
+
+function managedCodex(registry: Registry): Partial<ManagedCodexRouting> | undefined {
+	return registry.getRegisteredNativeProvider("openai-codex") as Partial<ManagedCodexRouting> | undefined;
+}
+
 type CommandContext = ExtensionCommandContext;
-type HeadroomContext = Pick<ExtensionContext, "mode" | "hasUI" | "ui" | "model">;
+type HeadroomContext = Pick<ExtensionContext, "mode" | "hasUI" | "ui" | "model" | "modelRegistry">;
 interface HeadroomExtensionOptions {
 	readGlobalSettings?: () => Promise<unknown>;
 }
@@ -48,7 +59,7 @@ export function registerHeadroomExtension(
 ): void {
 	runtime.setCreateProxy(createProxy as CreateHeadroomProxy);
 	const readSettings = extensionOptions.readGlobalSettings ?? readGlobalSettings;
-	let providerOverridesRegistered = false;
+	const registrations = new Map<string, NonNullable<ReturnType<Registry["getRegisteredProviderConfig"]>>>();
 	let lastFooterStatus: HeadroomFooterStatus = "not_started";
 	let sessionBaselineStats: HeadroomStatsSnapshot | null = null;
 
@@ -61,6 +72,10 @@ export function registerHeadroomExtension(
 	function setStatus(ctx: HeadroomContext, status: HeadroomStatus): void {
 		if (!ctx.hasUI) return;
 		const theme = ctx.ui.theme;
+		if (status === "enabled" && bypassesHeadroom(ctx)) {
+			ctx.ui.setStatus(STATUS_KEY, theme.fg("dim", "Headroom bypassed"));
+			return;
+		}
 		if (status === "enabled") {
 			ctx.ui.setStatus(STATUS_KEY, theme.fg("success", "✓") + theme.fg("dim", " Headroom"));
 			return;
@@ -98,8 +113,26 @@ export function registerHeadroomExtension(
 		ctx.ui.setWorkingVisible(Boolean(message));
 	}
 
-	function isRoutedProvider(provider: string): boolean {
-		return (SUPPORTED_PROVIDERS as readonly string[]).includes(provider);
+	function owns(registry: Registry, provider: string): boolean {
+		const config = registrations.get(provider);
+		return !!config && registry.getRegisteredProviderConfig(provider) === config
+			&& !registry.getRegisteredNativeProvider(provider);
+	}
+
+	function bypassesHeadroom(ctx: HeadroomContext): boolean {
+		return !!ctx.model && !owns(ctx.modelRegistry, ctx.model.provider);
+	}
+
+	function routingDetails(ctx: HeadroomContext): string {
+		const routed = [...registrations.keys()].filter((name) => owns(ctx.modelRegistry, name));
+		const lines = ["Routed providers: " + (routed.join(", ") || "none")];
+		if (managedCodex(ctx.modelRegistry)?.mypacHeadroomAllows) {
+			lines.push("openai-codex: guarded direct SSE; managed requests bypass Headroom compression.");
+		}
+		if (ctx.model?.provider && !routed.includes(ctx.model.provider)) {
+			lines.push("Current provider is " + ctx.model.provider + "; not routed through Headroom.");
+		}
+		return lines.join("\n");
 	}
 
 	async function reselectCurrentModel(ctx: HeadroomContext): Promise<boolean> {
@@ -119,19 +152,28 @@ export function registerHeadroomExtension(
 		return false;
 	}
 
-	async function applyProviderOverrides(port: number): Promise<void> {
-		providerOverridesRegistered = true;
-		for (const override of buildProviderOverrides(port)) {
-			pi.registerProvider(override.provider, override.config);
+	function removeOverride(registry: Registry, provider: string): void {
+		if (owns(registry, provider)) pi.unregisterProvider(provider);
+		registrations.delete(provider);
+	}
+
+	function applyProviderOverrides(port: number, registry: Registry): void {
+		for (const { provider, config } of buildProviderOverrides(port)) {
+			if (registry.getRegisteredNativeProvider(provider)
+				|| (registry.getRegisteredProviderConfig(provider) && !owns(registry, provider))
+				|| managedCodex(registry)?.mypacHeadroomAllows?.(provider) === false) {
+				removeOverride(registry, provider);
+				continue;
+			}
+			pi.registerProvider(provider, config);
+			// Pi merges overrides into a new config object. Its identity detects later takeovers.
+			const effective = registry.getRegisteredProviderConfig(provider);
+			if (effective) registrations.set(provider, effective);
 		}
 	}
 
-	async function removeProviderOverrides(force = false): Promise<void> {
-		if (!force && !providerOverridesRegistered) return;
-		for (const provider of SUPPORTED_PROVIDERS) {
-			pi.unregisterProvider(provider);
-		}
-		providerOverridesRegistered = false;
+	function removeProviderOverrides(registry: Registry): void {
+		for (const provider of registrations.keys()) removeOverride(registry, provider);
 	}
 
 	function isMissingBinaryError(error: Error): boolean {
@@ -155,7 +197,11 @@ export function registerHeadroomExtension(
 		return extractSessionHeadroomSavings(stats, sessionBaselineStats);
 	}
 
-	async function publishHeadroomStats(proxy: HeadroomProxy, status: "working" | "error"): Promise<void> {
+	async function publishHeadroomStats(ctx: HeadroomContext, proxy: HeadroomProxy, status: "working" | "error"): Promise<void> {
+		if (bypassesHeadroom(ctx)) {
+			publishFooterState({ status: "not_started" });
+			return;
+		}
 		try {
 			const stats = await proxy.stats();
 			if (proxy !== runtime.activeProxy || !runtime.isEnabled) return;
@@ -166,17 +212,17 @@ export function registerHeadroomExtension(
 		}
 	}
 
-	async function refreshHeadroomStats(status: "working" | "error" = lastFooterStatus === "error" ? "error" : "working"): Promise<void> {
+	async function refreshHeadroomStats(ctx: HeadroomContext, status: "working" | "error" = lastFooterStatus === "error" ? "error" : "working"): Promise<void> {
 		if (!runtime.isEnabled || !runtime.activeProxy) return;
-		await publishHeadroomStats(runtime.activeProxy, status);
+		await publishHeadroomStats(ctx, runtime.activeProxy, status);
 	}
 
 	async function restoreProviderOverridesAfterFailure(ctx: HeadroomContext): Promise<void> {
 		try {
 			if (runtime.isEnabled && runtime.activeOptions) {
-				await applyProviderOverrides(runtime.activeOptions.port);
+				applyProviderOverrides(runtime.activeOptions.port, ctx.modelRegistry);
 			} else {
-				await removeProviderOverrides(true);
+				removeProviderOverrides(ctx.modelRegistry);
 			}
 		} catch (error) {
 			const failureDetail = error instanceof Error ? error.message : String(error);
@@ -209,7 +255,7 @@ export function registerHeadroomExtension(
 				await runtime.abandonFailedWrap(attempt);
 				const keepExistingRouting = runtime.isEnabled && attempt.shouldReplaceProxy;
 				if (!keepExistingRouting) {
-					await removeProviderOverrides();
+					removeProviderOverrides(ctx.modelRegistry);
 					await runtime.clearRoutingState();
 					publishFooterState({ status: "not_started" });
 					await reselectCurrentModel(ctx);
@@ -224,7 +270,7 @@ export function registerHeadroomExtension(
 			}
 
 			try {
-				await applyProviderOverrides(options.port);
+				applyProviderOverrides(options.port, ctx.modelRegistry);
 				await runtime.commitWrap(options, attempt);
 			} catch (error) {
 				await runtime.abandonFailedWrap(attempt);
@@ -237,15 +283,12 @@ export function registerHeadroomExtension(
 			const routingApplied = await reselectCurrentModel(ctx);
 			setStatus(ctx, routingApplied ? "enabled" : "routing_pending");
 			sessionBaselineStats = null;
-			await publishHeadroomStats(attempt.proxy, "working");
+			await publishHeadroomStats(ctx, attempt.proxy, "working");
 			const details = [
 				`Headroom enabled on ${attempt.proxy.baseUrl}`,
-				"Routed providers: openai-codex, openai, anthropic",
+				routingDetails(ctx),
 				`Proxy: ${result.managed ? "managed by this Pi session" : "externally detected"}`,
 			];
-			if (ctx.model?.provider && !isRoutedProvider(ctx.model.provider)) {
-				details.push(`Current provider is ${ctx.model.provider}; switch to a routed provider to send traffic through Headroom.`);
-			}
 			notify(ctx, details.join("\n"), "info");
 			await checkBashExclusion(ctx, attempt.proxy);
 		} finally {
@@ -256,7 +299,7 @@ export function registerHeadroomExtension(
 	async function handleStop(ctx: CommandContext): Promise<void> {
 		await ctx.waitForIdle();
 		const wasEnabled = runtime.isEnabled;
-		await removeProviderOverrides();
+		removeProviderOverrides(ctx.modelRegistry);
 		sessionBaselineStats = null;
 		publishFooterState({ status: "not_started" });
 		await runtime.stop();
@@ -267,11 +310,15 @@ export function registerHeadroomExtension(
 
 	async function handleStatus(options: HeadroomOptions, ctx: CommandContext): Promise<void> {
 		const proxy = runtime.activeProxy ?? createProxy(options);
-		const [health, stats] = await Promise.all([
+		const [health, proxyStats] = await Promise.all([
 			proxy.health().catch(() => undefined),
 			proxy.stats().catch(() => undefined),
 		]);
-		if (runtime.isEnabled && proxy === runtime.activeProxy) {
+		const bypassed = runtime.isEnabled && bypassesHeadroom(ctx);
+		const stats = bypassed ? undefined : proxyStats;
+		if (bypassed) {
+			publishFooterState({ status: "not_started" });
+		} else if (runtime.isEnabled && proxy === runtime.activeProxy) {
 			const nextFooterStatus = health ? "working" : "error";
 			publishFooterState(stats ? { status: nextFooterStatus, ...extractCurrentSessionHeadroomSavings(stats) } : { status: nextFooterStatus });
 		}
@@ -283,7 +330,7 @@ export function registerHeadroomExtension(
 				baseUrl: proxy.baseUrl,
 				health,
 				stats,
-			}),
+			}) + "\n" + routingDetails(ctx),
 			health ? "info" : "warning",
 		);
 	}
@@ -316,7 +363,7 @@ export function registerHeadroomExtension(
 
 		if (!result.ok) {
 			await runtime.abandonFailedWrap(attempt);
-			await removeProviderOverrides();
+			removeProviderOverrides(ctx.modelRegistry);
 			await runtime.clearRoutingState();
 			setStatus(ctx, "error");
 			publishFooterState({ status: "error" });
@@ -328,11 +375,11 @@ export function registerHeadroomExtension(
 		}
 
 		try {
-			await applyProviderOverrides(options.port);
+			applyProviderOverrides(options.port, ctx.modelRegistry);
 			await runtime.commitWrap(options, attempt);
 		} catch (error) {
 			await runtime.abandonFailedWrap(attempt);
-			await removeProviderOverrides();
+			removeProviderOverrides(ctx.modelRegistry);
 			await runtime.clearRoutingState();
 			setStatus(ctx, "error");
 			publishFooterState({ status: "error" });
@@ -345,7 +392,7 @@ export function registerHeadroomExtension(
 		const routingApplied = await reselectCurrentModel(ctx);
 		setStatus(ctx, routingApplied ? "enabled" : "routing_pending");
 		sessionBaselineStats = null;
-		await publishHeadroomStats(attempt.proxy, "working");
+		await publishHeadroomStats(ctx, attempt.proxy, "working");
 	}
 
 	pi.registerCommand("headroom", {
@@ -371,8 +418,8 @@ export function registerHeadroomExtension(
 		},
 	});
 
-	pi.on("turn_end", async () => {
-		await refreshHeadroomStats();
+	pi.on("turn_end", async (_event, ctx) => {
+		await refreshHeadroomStats(ctx);
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
@@ -382,10 +429,10 @@ export function registerHeadroomExtension(
 		}
 		if (!runtime.activeOptions || !runtime.activeProxy) return;
 		try {
-			await applyProviderOverrides(runtime.activeOptions.port);
+			applyProviderOverrides(runtime.activeOptions.port, ctx.modelRegistry);
 			const routingApplied = await reselectCurrentModel(ctx);
 			setStatus(ctx, routingApplied ? "enabled" : "routing_pending");
-			await publishHeadroomStats(runtime.activeProxy, "working");
+			await publishHeadroomStats(ctx, runtime.activeProxy, "working");
 			await checkBashExclusion(ctx, runtime.activeProxy);
 		} catch (error) {
 			const failureDetail = error instanceof Error ? error.message : String(error);
@@ -395,8 +442,8 @@ export function registerHeadroomExtension(
 		}
 	});
 
-	pi.on("session_shutdown", async (event) => {
-		await removeProviderOverrides();
+	pi.on("session_shutdown", async (event, ctx) => {
+		removeProviderOverrides(ctx.modelRegistry);
 		publishFooterState({ status: "not_started" });
 		if (SESSION_HANDOFF_REASONS.has(event?.reason)) return;
 		await runtime.stop();

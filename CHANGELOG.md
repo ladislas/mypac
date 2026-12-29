@@ -45,6 +45,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Preserve provider ownership during Headroom routing changes and report which providers are routed, including when managed Codex bypasses compression. ([#607](https://github.com/ladislas/mypac/issues/607))
+
 - Make `pac-eval` exit nonzero after saving evidence and printing the summary if any run did not pass. ([#596](https://github.com/ladislas/mypac/issues/596))
 - List changed files from the same base-to-final diff as the retained patch, including committed and untracked paths. ([#596](https://github.com/ladislas/mypac/issues/596))
 - Keep evaluation evidence links relative to the generated HTML when regenerating reports elsewhere. ([#596](https://github.com/ladislas/mypac/issues/596))
