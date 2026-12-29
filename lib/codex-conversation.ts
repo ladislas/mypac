@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -88,11 +88,32 @@ export function openConversation(root: string, db: DatabaseSync, manager: Sessio
 	const lock = claim(root, manager);
 	let journal: Journal = { history: [], markers: [] };
 	let closed = false;
+	let transcript: Stats | undefined;
+
+	function validateTranscript(entries: SessionEntry[]) {
+		if (!file) return;
+		const stat = statSync(file, { throwIfNoEntry: false });
+		if (!stat) {
+			// Pi 1.12's public isPersisted() means file-backed, not flushed.
+			// Only an explicitly unflushed manager may lack a transcript.
+			transcript = undefined; // Revalidate even if a recreated file reuses the inode.
+			requireLineage(manager["flushed"] === false);
+			return;
+		}
+		// Pi can recreate a deleted file on append without its header or history.
+		// Check the full transcript on acquisition, first flush or replacement.
+		if (!transcript || stat.dev !== transcript.dev || stat.ino !== transcript.ino || stat.birthtimeMs !== transcript.birthtimeMs) {
+			// Pi keeps optional undefined fields in memory that JSONL omits.
+			requireLineage(isDeepStrictEqual(savedEntries(file, id, parent ?? null), JSON.parse(JSON.stringify(entries))));
+			transcript = stat;
+		}
+	}
 
 	function validate() {
 		const entries = manager.getEntries();
 		requireLineage(!closed && manager.getSessionId() === id && manager.getSessionFile() === file
 			&& manager.getHeader()?.parentSession === parent && isDeepStrictEqual(markers(entries), journal.markers));
+		validateTranscript(entries);
 		if (!journal.history.length) {
 			requireLineage(entries.every(e => ["model_change", "thinking_level_change", "session_info", "custom"].includes(e.type)));
 		}
@@ -102,17 +123,12 @@ export function openConversation(root: string, db: DatabaseSync, manager: Sessio
 		db.exec(`CREATE TABLE IF NOT EXISTS codex_sessions (
 			id TEXT PRIMARY KEY, file TEXT UNIQUE NOT NULL, parent TEXT, journal TEXT NOT NULL
 		) STRICT`);
-		// Pi keeps optional undefined fields in memory that JSONL omits.
-		const entries: SessionEntry[] = JSON.parse(JSON.stringify(manager.getEntries()));
-		if (file && existsSync(file)) {
-			// A second window may have loaded a stale transcript before acquiring ownership.
-			requireLineage(isDeepStrictEqual(savedEntries(file, id, parent ?? null), entries));
-		}
 		const row = file && db.prepare("SELECT * FROM codex_sessions WHERE id = ? OR file = ?").get(id, file);
 		if (row) {
 			requireLineage(row.id === id && row.file === file && row.parent === (parent ?? null));
 			journal = readJournal(row.journal);
 		} else if (parent) {
+			const entries: SessionEntry[] = JSON.parse(JSON.stringify(manager.getEntries()));
 			const origin = db.prepare("SELECT * FROM codex_sessions WHERE file = ?").get(parent);
 			requireLineage(origin && typeof origin.id === "string" && (origin.parent === null || typeof origin.parent === "string"));
 			const source = savedEntries(parent, origin.id, origin.parent);
