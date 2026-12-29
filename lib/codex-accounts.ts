@@ -33,6 +33,24 @@ function checkPrivate(path: string, directory = false) {
 	}
 }
 
+// Evaluations suppress extensions. Check the original checkout before isolating
+// it, without creating policy or loading any named credential.
+export function assertEvaluationAllowed(agentDir: string, cwd: string) {
+	const root = join(agentDir, "codex-accounts");
+	const path = join(root, "policy.sqlite");
+	if (!lstatSync(root, { throwIfNoEntry: false })) return;
+	checkPrivate(root, true);
+	if (!lstatSync(path, { throwIfNoEntry: false })) return;
+	checkPrivate(path);
+	const db = new DatabaseSync(path, { readOnly: true });
+	try {
+		const row = db.prepare("SELECT slot FROM defaults WHERE scope = ?").get(repositoryId(cwd));
+		if (row && row.slot !== null) throw new Error("Cannot evaluate a repository with a managed Codex binding");
+	} finally {
+		db.close();
+	}
+}
+
 // Read only: opening Pi's writable storage would create a missing ambient auth.json.
 function requireNoAmbient(path: string) {
 	if (!lstatSync(path, { throwIfNoEntry: false })) return;

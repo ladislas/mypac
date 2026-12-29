@@ -10,6 +10,7 @@ import {
   regenerateEvaluationReport,
   writeEvaluationOutputs,
 } from "../lib/pac-eval-results.ts";
+import { assertEvaluationAllowed } from "../lib/codex-accounts.ts";
 import { parsePiSessionLines } from "../lib/pi-session-telemetry.ts";
 
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -468,6 +469,7 @@ function safeChildEnvironment(
 ): NodeJS.ProcessEnv {
   const env = { ...process.env, ...overrides };
   for (const name of [
+    "MYPAC_MANAGED_CODEX",
     "GH_TOKEN",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_TOKEN",
@@ -665,9 +667,8 @@ async function executeIsolatedRun(
   const runDirectory = join(manifest.outputDirectory, runRelative);
   const repositoryDirectory = join(runDirectory, "repository");
   const sessionDirectory = join(runDirectory, "session");
-  const sourceAgentDirectory = resolve(
-    dependencies.agentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"),
-  );
+  const sourceAgentDirectory = sourceAgentDir(dependencies);
+  assertEvaluationAllowed(sourceAgentDirectory, manifest.repository.path);
   const { homeDirectory, agentDirectory } = await prepareIsolatedUserState(privateDirectory, sourceAgentDirectory);
   const childEnvironment = safeChildEnvironment(homeDirectory, agentDirectory, dependencies.environment);
   const startedAt = new Date().toISOString();
@@ -835,10 +836,15 @@ async function executeIsolatedRun(
   return result;
 }
 
+function sourceAgentDir(dependencies: EvaluationDependencies) {
+  return resolve(dependencies.agentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"));
+}
+
 export async function runEvaluation(
   input: EvalManifest,
   dependencies: EvaluationDependencies = {},
 ) {
+  assertEvaluationAllowed(sourceAgentDir(dependencies), input.repository.path);
   const destination = input.outputDirectory ?? defaultOutputRoot(input);
   if (inside(destination, input.repository.path) || inside(destination, process.cwd())) {
     throw new Error("Evaluation output directory must be outside the target repository and invoking checkout");
