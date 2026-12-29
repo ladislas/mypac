@@ -69,11 +69,15 @@ test("disposable macOS LaunchAgent: races, conflict, crash and recovery", {
 		// Real bootout, replacement, bootstrap and removal. Simulate only
 		// the persistent override; no launchctl disable/enable on this login.
 		let disabled = false;
-		const lifecycle = controller({ ...host,
+		const simulatedOverrides = { ...host,
 			disabled: async () => disabled,
 			setDisabled: async value => { disabled = value; },
-		});
+		};
+		const lifecycle = controller(simulatedOverrides);
 		await lifecycle.stop();
+		const previous = await host.read();
+		await assert.rejects(controller(simulatedOverrides, 1000).wrap({ binary }), /readiness timed out/);
+		assert.deepEqual(await host.read(), previous);
 		await assert.rejects(lifecycle.ensure(), /disabled/);
 		assert.notEqual((await lifecycle.wrap({ mode: "cache" })).generation, recovered.generation);
 		await lifecycle.stop();

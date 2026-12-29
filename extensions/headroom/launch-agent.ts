@@ -93,7 +93,10 @@ export function launchAgent(label = "dev.ladislas.mypac.headroom", directory = j
 
 	return {
 		builtins,
-		current: async (def: Definition) => await fingerprint(def.binary) === def.stamp,
+		async current(def: Definition) {
+			try { return await fingerprint(def.binary) === def.stamp; }
+			catch (error: any) { if (error.code === "ENOENT") return false; throw error; }
+		},
 		alive(pid: number) {
 			try { process.kill(pid, 0); return true; }
 			catch (error: any) { if (error.code === "ESRCH") return false; throw error; }
@@ -132,7 +135,9 @@ export function launchAgent(label = "dev.ladislas.mypac.headroom", directory = j
 		async publish(settings: Settings, replace?: Definition) {
 			const version = (await run(settings.binary, ["--version"], { env, cwd: directory, timeout: 10000 })).stdout.trim().match(/^headroom, version (\S+)$/)?.[1];
 			if (!version) throw Error("Cannot establish Headroom version");
-			const def = { ...settings, id: randomUUID(), version, stamp: await fingerprint(settings.binary) };
+			return this.writeDefinition({ ...settings, id: randomUUID(), version, stamp: await fingerprint(settings.binary) }, replace);
+		},
+		async writeDefinition(def: Definition, replace?: Definition) {
 			const tmp = `${path}.${def.id}`;
 			await writeFile(tmp, JSON.stringify(plist(def)), { mode: 0o600, flag: "wx" });
 			try {

@@ -70,7 +70,7 @@ export function controller(host = launchAgent(), timeout = 60_000) {
 			if (!loaded && await host.listener(wanted.port)) throw Error("Port already in use");
 			// An explicit restart is also the upgrade boundary, even if the
 			// executable was replaced in place at the same path.
-			const fresh = disabled || !def;
+			const previous = def;
 			if (disabled || !def) def = await host.publish(wanted, def);
 			let bootstrapError;
 			try {
@@ -91,7 +91,14 @@ export function controller(host = launchAgent(), timeout = 60_000) {
 					try {
 						if (disabled) await toggle(true);
 						await unload(def);
-						if (fresh) await host.remove(def);
+						if (!previous) await host.remove(def);
+						else if (disabled) {
+							if (!await host.current(previous)) {
+								await host.remove(def);
+								throw Error("Previous Headroom executable changed; cannot restore definition");
+							}
+							await host.writeDefinition(previous, def);
+						}
 					} catch (cleanup) { throw Error(`${error}; startup rollback incomplete: ${cleanup}`); }
 				}
 				throw error;

@@ -14,10 +14,11 @@ function fixture() {
 		setDisabled: async value => { events.push(value ? "disable" : "enable"); disabled = value; },
 		read: async () => definition,
 		resolve: async binary => binary ?? "/bin/headroom",
-		publish: async (config, previous) => {
+		publish: async (config, previous) => host.writeDefinition({ ...config, version: "0.46.0", id: String(events.length) }, previous),
+		writeDefinition: async (next, previous) => {
 			assert.deepEqual(previous, definition);
 			if (previous) events.push("replace");
-			return definition = { ...config, version: "0.46.0", id: "test" };
+			return definition = next;
 		},
 		remove: async () => { events.push("remove"); definition = undefined; },
 		job: async () => job && { ...job },
@@ -104,7 +105,41 @@ test("disablement uncertainty prevents mutation; incomplete stop blocks restorat
 	assert.deepEqual(events, ["bootstrap", "disable"]);
 });
 
-test("failed restoration re-disables before rollback; automatic start stays blocked", async () => {
+test("failed explicit restart retains the last successful settings for an unspecified retry", async () => {
+	for (const options of [undefined, { port: 4321, mode: "token", binary: "/new", exclusions: [] }]) {
+		const { service, host } = fixture();
+		const healthy = host.health;
+		await service.ensure({ port: 9876, mode: "cache", binary: "/original", exclusions: ["extra"] });
+		const previous = await host.read();
+		await service.stop();
+		host.health = async () => ({ ready: true });
+		await assert.rejects(service.wrap(options), /identity/);
+		await assert.rejects(service.ensure(), /disabled/);
+		assert.equal(await host.job(), undefined);
+		assert.deepEqual(await host.read(), previous);
+		host.health = healthy;
+		assert.equal((await service.wrap()).url, "http://127.0.0.1:9876");
+		await service.ensure({ mode: "cache", binary: "/original", exclusions: ["extra"] });
+	}
+});
+
+test("rollback does not restore a stale executable or overwrite a foreign definition", async () => {
+	for (const foreign of [false, true]) {
+		const { service, host } = fixture();
+		await service.ensure();
+		await service.stop();
+		host.current = async () => foreign;
+		host.health = async () => {
+			if (foreign) await host.writeDefinition({ id: "foreign" }, await host.read());
+			return { ready: true };
+		};
+		await assert.rejects(service.wrap({ binary: "/new" }), /rollback incomplete/);
+		assert.deepEqual(await host.read(), foreign ? { id: "foreign" } : undefined);
+		await assert.rejects(service.ensure(), /disabled/);
+	}
+});
+
+test("failed first explicit installation re-disables before rollback; automatic start stays blocked", async () => {
 	const { service, host, events } = fixture();
 	await service.stop();
 	host.health = async () => ({ready: true});
