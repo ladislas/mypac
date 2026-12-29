@@ -10,6 +10,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
+- Add private native Pi stores for named Codex accounts and atomic, identity-pinned defaults shared across linked worktrees. This opt-in library does not migrate logins or change live sessions. ([#610](https://github.com/ladislas/mypac/issues/610))
+
 - Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
 
 - Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
