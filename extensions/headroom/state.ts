@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-export type HeadroomFooterStatus = "working" | "error" | "not_started";
+export type HeadroomFooterStatus = "working" | "error" | "not_started" | "bypassed" | "routing_pending";
 
 export interface HeadroomFooterState {
 	status: HeadroomFooterStatus;
@@ -23,7 +23,7 @@ export function parseHeadroomFooterState(data: unknown): HeadroomFooterState | n
 	if (!data || typeof data !== "object") return null;
 	const input = data as { status?: unknown; tokensSaved?: unknown; compressionPercent?: unknown; enabled?: unknown };
 	let status: HeadroomFooterStatus | null = null;
-	if (input.status === "working" || input.status === "error" || input.status === "not_started") status = input.status;
+	if (input.status === "working" || input.status === "error" || input.status === "not_started" || input.status === "bypassed" || input.status === "routing_pending") status = input.status;
 	if (!status && typeof input.enabled === "boolean") status = input.enabled ? "working" : "not_started";
 	if (!status) return null;
 	return {

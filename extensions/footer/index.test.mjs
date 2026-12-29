@@ -89,6 +89,10 @@ test("footer updates Headroom indicator from shared event bus", () => {
 
 	assert.equal(harness.renderRequests, renders + 1);
 	assert.match(harness.footer.render(80).join("\n"), /Headroom ✓ \(1\.2k\/18%\)/);
+	for (const [status, label] of [["bypassed", "bypassed"], ["routing_pending", "pending model switch"]]) {
+		harness.eventBus.emit(HEADROOM_FOOTER_STATE_EVENT, { status });
+		assert.ok(harness.footer.render(80).join("\n").includes("Headroom " + label));
+	}
 	harness.footer.dispose();
 });
 

@@ -1,4 +1,9 @@
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { registerHeadroomExtension } from "./index.ts";
 import { HeadroomRuntime } from "./runtime.ts";
@@ -26,6 +31,13 @@ class MemoryLeaseStore {
 function createHarness(harnessOptions = {}) {
 	const commands = new Map();
 	const events = new Map();
+	const configs = new Map();
+	const modelRegistry = harnessOptions.modelRegistry ?? {
+		getRegisteredProviderConfig: (name) => configs.get(name),
+		getRegisteredNativeProvider: () => undefined,
+		registerProvider: (name, config) => configs.set(name, config),
+		unregisterProvider: (name) => configs.delete(name),
+	};
 	const registered = [];
 	const unregistered = [];
 	const selectedModels = [];
@@ -44,10 +56,12 @@ function createHarness(harnessOptions = {}) {
 		},
 		registerProvider(provider, config) {
 			harnessOptions.registerProvider?.(provider, config);
+			modelRegistry.registerProvider(provider, config);
 			registered.push({ provider, config });
 		},
 		unregisterProvider(provider) {
 			harnessOptions.unregisterProvider?.(provider);
+			modelRegistry.unregisterProvider(provider);
 			unregistered.push(provider);
 		},
 		getThinkingLevel: () => harnessOptions.thinkingLevel ?? "high",
@@ -79,6 +93,7 @@ function createHarness(harnessOptions = {}) {
 	};
 	const runtime = harnessOptions.runtime ?? new HeadroomRuntime(createProxy, { leaseStore: harnessOptions.leaseStore ?? new MemoryLeaseStore() });
 	const ctx = {
+		modelRegistry,
 		mode: harnessOptions.mode ?? "tui",
 		hasUI: harnessOptions.hasUI ?? true,
 		model: { provider: "openai-codex", id: "gpt-5" },
@@ -101,6 +116,63 @@ function createHarness(harnessOptions = {}) {
 	registerHeadroomExtension(pi, createProxy, runtime, { readGlobalSettings: harnessOptions.readGlobalSettings ?? (async () => harnessOptions.globalSettings ?? {}) });
 	return { commands, events, registered, unregistered, selectedModels, selectedThinkingLevels, notifications, statuses, proxies, footerEvents, calls, ctx, runtime };
 }
+
+test("managed Codex stays direct across external wrap, reload, session switch, stop and exit", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "headroom-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const registry = new ModelRegistry(await ModelRuntime.create({
+		authPath: join(dir, "auth.json"), modelsPath: null, modelsStorePath: join(dir, "models"),
+	}));
+	const model = { provider: "openai-codex", id: "synthetic", api: "openai-codex-responses", baseUrl: "https://direct.invalid" };
+	let unbound = false;
+	const guard = {
+		id: model.provider, name: "Synthetic guard",
+		mypacHeadroomAllows: (name) => unbound || name === "anthropic",
+		getModels: () => [model],
+		auth: { apiKey: { check: () => ({ type: "api_key" }), resolve: () => ({ auth: { apiKey: "synthetic" } }) } },
+		stream(request) {
+			const stream = createAssistantMessageEventStream();
+			stream.end({ role: "assistant", content: [{ type: "text", text: request.baseUrl }] });
+			return stream;
+		},
+	};
+	registry.registerProvider(guard);
+	const options = {
+		modelRegistry: registry,
+		ensureRunning: () => ({ ok: true, managed: false }),
+		stats: () => ({ summary: { compression: { total_tokens_removed: 100, avg_compression_pct: 50 } } }),
+	};
+	let session = createHarness(options);
+	const checkGuard = async () => {
+		assert.equal(registry.getRegisteredNativeProvider(model.provider), guard);
+		if (!unbound) assert.equal(registry.getRegisteredProviderConfig("openai"), undefined);
+		const reply = await registry.complete(registry.find(model.provider, model.id), { messages: [] });
+		assert.equal(reply.content[0]?.text, model.baseUrl, reply.errorMessage);
+	};
+	await checkGuard();
+	for (const action of ["wrap", "status"]) {
+		await session.commands.get("headroom").handler(action, session.ctx);
+		await checkGuard();
+		const message = session.notifications.at(-1).message;
+		assert.match(message, /Routed providers: anthropic$/m);
+		assert.doesNotMatch(message, /Tokens removed|Average compression/);
+		assert.equal(session.footerEvents.at(-1).data.status, "bypassed");
+		assert.match(message, /openai-codex.*guarded direct SSE.*bypass/i);
+	}
+	for (const reason of ["reload", "new", "exit"]) {
+		const permitted = unbound ? ["openai", "anthropic"] : ["anthropic"];
+		assert.deepEqual(session.registered.map(({ provider }) => provider), permitted);
+		if (reason === "exit") await session.commands.get("headroom").handler("stop", session.ctx);
+		await session.events.get("session_shutdown")({ reason }, session.ctx);
+		assert.deepEqual(session.unregistered, permitted);
+		await checkGuard();
+		if (reason === "exit") break;
+		unbound = reason === "new";
+		session = createHarness({ ...options, runtime: session.runtime });
+		await session.events.get("session_start")({ reason }, session.ctx);
+		await checkGuard();
+	}
+});
 
 test("/headroom description advertises binary override option", () => {
 	const { commands } = createHarness();
@@ -403,6 +475,65 @@ test("turn_end stats refresh preserves error footer status", async () => {
 	]);
 });
 
+test("model selection updates routing both ways and invalidates outstanding stats", async () => {
+	const delayed = Promise.withResolvers();
+	let delay = false;
+	const { commands, events, ctx, statuses, footerEvents, notifications } = createHarness({
+		stats: () => delay ? delayed.promise : {},
+	});
+	ctx.modelRegistry.getRegisteredNativeProvider = (name) => name === "openai-codex" ? { mypacHeadroomAllows: () => true } : undefined;
+	const anthropic = { provider: "anthropic", id: "test" };
+	const codex = ctx.model;
+	ctx.model = anthropic;
+	const handler = commands.get("headroom").handler;
+	await handler("wrap", ctx);
+	delay = true;
+	const turn = events.get("turn_end")({}, { ...ctx });
+	const status = handler("status", { ...ctx });
+	ctx.model = codex;
+	await events.get("model_select")({ model: codex }, ctx);
+	assert.match(statuses.at(-1).value, /bypassed/);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "bypassed" });
+	delay = false;
+	delayed.resolve({ tokens: { input: 100, saved: 50 } });
+	await Promise.all([turn, status]);
+	assert.equal(footerEvents.at(-1).data.status, "bypassed");
+	await handler("status", ctx);
+	assert.match(notifications.at(-1).message, /Headroom: bypassed/);
+	ctx.model = anthropic;
+	await events.get("model_select")({ model: anthropic }, ctx);
+	assert.equal(statuses.at(-1).value, "✓ Headroom");
+	assert.equal(footerEvents.at(-1).data.status, "working");
+});
+
+test("failed reselection stays pending through status, turns and older stats until model_select", async () => {
+	const delayed = Promise.withResolvers();
+	const options = { setModelResult: true, stats: () => ({}) };
+	const { commands, events, ctx, statuses, notifications, footerEvents } = createHarness(options);
+	const handler = commands.get("headroom").handler;
+	await handler("wrap", ctx);
+	options.stats = () => delayed.promise;
+	const turn = events.get("turn_end")({}, ctx);
+	const status = handler("status", ctx);
+	options.setModelResult = false;
+	options.stats = () => ({ summary: { compression: { total_tokens_removed: 100 } } });
+	await handler("wrap", ctx);
+	assert.match(statuses.at(-1).value, /pending/);
+	assert.match(notifications.at(-1).message, /pending/i);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "routing_pending" });
+	delayed.resolve({});
+	await Promise.all([turn, status]);
+	assert.equal(footerEvents.at(-1).data.status, "routing_pending");
+	await handler("status", ctx);
+	assert.match(notifications.at(-1).message, /pending/i);
+	assert.doesNotMatch(notifications.at(-1).message, /enabled|Tokens removed|Routed providers/);
+	await events.get("turn_end")({}, ctx);
+	assert.deepEqual(footerEvents.at(-1).data, { status: "routing_pending" });
+	await events.get("model_select")({ model: ctx.model }, ctx);
+	assert.equal(statuses.at(-1).value, "✓ Headroom");
+	assert.equal(footerEvents.at(-1).data.status, "working");
+});
+
 test("in-flight turn_end stats refresh does not publish after stop", async () => {
 	let statsCalls = 0;
 	let resolveTurnStats;
@@ -478,23 +609,67 @@ test("/headroom wrap provider registration failure preserves existing runtime pr
 	assert.ok(notifications.some((notification) => /Failed to register Headroom routing/.test(notification.message)));
 });
 
-test("/headroom wrap provider registration failure keeps cleanup armed", async () => {
+test("auto-start failure leaves a newly installed guard alone during partial cleanup", async () => {
+	let guard;
+	const { ctx, events, unregistered, runtime } = createHarness({
+		globalSettings: { headroom: { enabled: true } },
+		registerProvider(name) {
+			if (name === "anthropic") {
+				guard = { mypacHeadroomAllows: () => false };
+				throw new Error("failed after guard takeover");
+			}
+		},
+	});
+	ctx.modelRegistry.getRegisteredNativeProvider = (name) => name === "openai-codex" ? guard : undefined;
+	await events.get("session_start")({}, ctx);
+	assert.equal(runtime.isEnabled, false);
+	assert.deepEqual(unregistered, ["openai"]);
+});
+
+test("rollback rechecks a guard takeover and cleanup leaves later replacements intact", async () => {
+	let guard;
+	const { commands, ctx, registered, unregistered, runtime } = createHarness({
+		registerProvider(name, config) {
+			if (name === "openai" && config.baseUrl.includes("8788")) {
+				guard = { mypacHeadroomAllows: (provider) => provider !== "openai" };
+				throw new Error("failed after guard takeover");
+			}
+		},
+	});
+	ctx.modelRegistry.getRegisteredNativeProvider = (name) => name === "openai-codex" ? guard : undefined;
+	const handler = commands.get("headroom").handler;
+	await handler("wrap --port 8787", ctx);
+	registered.length = 0;
+	await handler("wrap --port 8788", ctx);
+	assert.equal(runtime.activeOptions.port, 8787);
+	assert.deepEqual(registered.map(({ provider }) => provider), ["openai-codex", "anthropic"]);
+	assert.equal(registered.at(-1).config.baseUrl, "http://127.0.0.1:8787");
+	assert.deepEqual(unregistered, ["openai"]);
+
+	const replacement = { baseUrl: "https://other.invalid" };
+	ctx.modelRegistry.registerProvider("anthropic", replacement);
+	await handler("stop", ctx);
+	assert.equal(ctx.modelRegistry.getRegisteredProviderConfig("anthropic"), replacement);
+	assert.deepEqual(unregistered, ["openai"]);
+});
+
+test("/headroom wrap partial registration cleans up only successful overrides", async () => {
 	const { commands, events, unregistered, ctx } = createHarness({
-		registerProvider: () => {
-			throw new Error("register failed");
+		registerProvider: (name) => {
+			if (name === "openai") throw new Error("register failed");
 		},
 	});
 
 	await commands.get("headroom").handler("wrap", ctx);
-	await events.get("session_shutdown")({ reason: "exit" });
+	await events.get("session_shutdown")({ reason: "exit" }, ctx);
 
-	assert.deepEqual(unregistered, ["openai-codex", "openai", "anthropic"]);
+	assert.deepEqual(unregistered, ["openai-codex"]);
 });
 
 test("/headroom wrap provider registration failure reports even when rollback routing fails", async () => {
 	const { commands, notifications, ctx } = createHarness({
-		registerProvider: () => {
-			throw new Error("register failed");
+		registerProvider: (name) => {
+			if (name === "openai") throw new Error("register failed");
 		},
 		unregisterProvider: () => {
 			throw new Error("unregister failed");
@@ -549,11 +724,11 @@ test("session shutdown cleans up only after Headroom registered providers", asyn
 	const { commands, events, unregistered, proxies, ctx } = createHarness();
 	const shutdown = events.get("session_shutdown");
 
-	await shutdown();
+	await shutdown({}, ctx);
 	assert.deepEqual(unregistered, []);
 
 	await commands.get("headroom").handler("wrap", ctx);
-	await shutdown();
+	await shutdown({}, ctx);
 	assert.deepEqual(unregistered, ["openai-codex", "openai", "anthropic"]);
 	assert.equal(proxies[0].stopped, true);
 });
@@ -563,7 +738,7 @@ test("session handoff preserves active Headroom runtime and re-registers provide
 	const handler = first.commands.get("headroom").handler;
 
 	await handler("wrap --port 9999", first.ctx);
-	await first.events.get("session_shutdown")({ reason: "new" });
+	await first.events.get("session_shutdown")({ reason: "new" }, first.ctx);
 
 	assert.deepEqual(first.unregistered, ["openai-codex", "openai", "anthropic"]);
 	assert.equal(first.proxies[0].stopped, false);
@@ -592,7 +767,7 @@ test("session handoff resets footer savings baseline while preserving runtime", 
 
 	await commands.get("headroom").handler("wrap --port 9999", ctx);
 	await events.get("turn_end")({}, ctx);
-	await events.get("session_shutdown")({ reason: "new" });
+	await events.get("session_shutdown")({ reason: "new" }, ctx);
 	await events.get("session_start")({ reason: "new", previousSessionFile: "old.jsonl" }, ctx);
 	await events.get("turn_end")({}, ctx);
 
@@ -611,7 +786,7 @@ test("reload preserves active Headroom runtime and re-registers providers", asyn
 	const handler = first.commands.get("headroom").handler;
 
 	await handler("wrap --port 9999", first.ctx);
-	await first.events.get("session_shutdown")({ reason: "reload" });
+	await first.events.get("session_shutdown")({ reason: "reload" }, first.ctx);
 
 	assert.deepEqual(first.unregistered, ["openai-codex", "openai", "anthropic"]);
 	assert.equal(first.proxies[0].stopped, false);

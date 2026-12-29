@@ -132,14 +132,14 @@ export function getInstallGuidance(binary = DEFAULT_HEADROOM_BINARY): string {
 }
 
 export function formatStatus(input: {
-	enabled: boolean;
+	routing: "enabled" | "disabled" | "bypassed" | "routing_pending";
 	managed: boolean;
 	baseUrl: string;
 	health?: unknown;
 	stats?: unknown;
 }): string {
 	const lines = [
-		`Headroom: ${input.enabled ? "enabled" : "disabled"}`,
+		`Headroom: ${input.routing === "routing_pending" ? "pending model switch" : input.routing}`,
 		`Proxy: ${input.managed ? "managed by Pi" : "external or not managed"}`,
 		`URL: ${input.baseUrl}`,
 	];
