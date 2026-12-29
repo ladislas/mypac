@@ -5,13 +5,13 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 type Dispatch = Pick<Models, "stream" | "streamSimple" | "complete" | "completeSimple">;
 
-interface Dependencies {
+export interface GuardDependencies {
 	session: Pick<AgentSession, "isIdle" | "isRetrying" | "pendingMessageCount"> & {
 		agent: Pick<AgentSession["agent"], "hasQueuedMessages">;
 	};
 	other?: Pick<Models, "stream" | "streamSimple">;
 	// Stable repository + policy revision, or null for an unbound session.
-	repository(): string | null;
+	repository(admitting?: boolean): string | null;
 	resolve(slot: string): { accountId: string; apiKey: string } | undefined;
 	fetch: typeof fetch;
 }
@@ -35,10 +35,11 @@ function checkHeaders(names: Iterable<string>, source: "caller" | "native") {
 
 /** Opt-in Pi boundary. Wrap the entire operation (including prompt preparation,
  * tools and backoff) in run, not just the final model call. Uncovered calls fail closed. */
-export function createCodexGuard(deps: Dependencies) {
+export function createCodexGuard(deps: GuardDependencies) {
 	const native = openaiCodexProvider();
 	const scope = new AsyncLocalStorage<Work>();
 	let current: Selection | undefined;
+	let generation = 0;
 	let selecting = false;
 	let busy = 0;
 
@@ -50,27 +51,36 @@ export function createCodexGuard(deps: Dependencies) {
 		}
 	}
 
-	async function select(choice: string | (() => Promise<string | undefined>)) {
+	// Keep consent and async authentication inside the reservation. Commit synchronously
+	// after the final idle/identity checks, before publishing a new generation.
+	type Prepared = { slot: string; accountId: string; commit(): void };
+	async function select(choice: string | (() => Promise<string | Prepared | undefined>)) {
 		if (selecting || scope.getStore()) throw new Error("Selection unavailable during managed work");
 		selecting = true;
 		try {
 			requireIdle();
 			const repository = deps.repository();
-			const slot = typeof choice === "string" ? choice : await choice();
-			if (slot === undefined) return;
+			const result = typeof choice === "string" ? choice : await choice();
+			if (result === undefined) return false;
+			const slot = typeof result === "string" ? result : result.slot;
 			const credential = deps.resolve(slot);
 			requireIdle();
 			if (!slot || !credential?.accountId || !credential.apiKey || (!repository && repository !== null) || repository !== deps.repository()) {
 				throw new Error("Invalid Codex selection");
 			}
-			current = Object.freeze({ slot, accountId: credential.accountId, repository, generation: (current?.generation ?? 0) + 1 });
+			if (typeof result !== "string") {
+				if (result.accountId !== credential.accountId) throw new Error("Codex identity changed");
+				result.commit();
+			}
+			current = Object.freeze({ slot, accountId: credential.accountId, repository, generation: ++generation });
+			return true;
 		} finally {
 			selecting = false;
 		}
 	}
 
 	function validate(work: Work | undefined) {
-		if (!live(work) || selecting || work.selection.generation !== current?.generation || current.repository !== deps.repository()) {
+		if (!live(work) || selecting || work.selection.generation !== current?.generation || current.repository !== deps.repository(true)) {
 			throw new Error("Missing or stale Codex admission; resubmit deliberately");
 		}
 		const credential = deps.resolve(current.slot);
@@ -202,5 +212,10 @@ export function createCodexGuard(deps: Dependencies) {
 		complete: (model, context, options) => models.stream(model, context, options).result(),
 		completeSimple: (model, context, options) => models.streamSimple(model, context, options).result(),
 	};
-	return { provider, models, select, run, bind };
+	function clear() {
+		if (selecting || scope.getStore()) throw new Error("Selection unavailable during managed work");
+		requireIdle();
+		current = undefined;
+	}
+	return { provider, models, select, run, bind, clear };
 }
