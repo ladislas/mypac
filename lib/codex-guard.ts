@@ -17,7 +17,12 @@ interface Dependencies {
 }
 
 type Selection = Readonly<{ slot: string; accountId: string; repository: string | null; generation: number }>;
-type Work = { selection: Selection; active: boolean };
+type Work = { selection: Selection; active: boolean; signal?: AbortSignal; parent?: Work };
+
+// A detached stream can finish, but cannot outlive its admission for new attempts.
+function live(work: Work | undefined): work is Work {
+	return !!work?.active && !work.signal?.aborted && (!work.parent || live(work.parent));
+}
 
 function checkHeaders(names: Iterable<string>, source: "caller" | "native") {
 	for (const name of names) {
@@ -65,7 +70,7 @@ export function createCodexGuard(deps: Dependencies) {
 	}
 
 	function validate(work: Work | undefined) {
-		if (!work?.active || selecting || work.selection.generation !== current?.generation || current.repository !== deps.repository()) {
+		if (!live(work) || selecting || work.selection.generation !== current?.generation || current.repository !== deps.repository()) {
 			throw new Error("Missing or stale Codex admission; resubmit deliberately");
 		}
 		const credential = deps.resolve(current.slot);
@@ -73,11 +78,14 @@ export function createCodexGuard(deps: Dependencies) {
 		return credential.apiKey;
 	}
 
-	function reserve(): Work {
+	function reserve(signal?: AbortSignal): Work {
 		if (selecting || !current) throw new Error("Select a Codex account before submitting work");
 		const parent = scope.getStore();
-		const work = { selection: current, active: true };
-		validate(parent ?? work);
+		const inherited = parent?.signal;
+		if (inherited && inherited !== signal) signal = signal ? AbortSignal.any([inherited, signal]) : inherited;
+		signal?.throwIfAborted();
+		const work = { selection: parent?.selection ?? current, active: true, signal, parent };
+		validate(work);
 		busy++;
 		return work;
 	}
@@ -93,7 +101,7 @@ export function createCodexGuard(deps: Dependencies) {
 		const work = scope.getStore();
 		if (!work) throw new Error("Bind events inside managed work");
 		return (...args: T) => {
-			if (work.active && work.selection === current) scope.run(work, callback, ...args);
+			if (live(work) && work.selection === current) scope.run(work, callback, ...args);
 		};
 	}
 
@@ -131,16 +139,28 @@ export function createCodexGuard(deps: Dependencies) {
 			init?.signal?.throwIfAborted();
 			return deps.fetch(url, { ...init, headers, redirect: "error" });
 		};
-		return { ...options, apiKey, transport: "sse" as const, fetch: guardedFetch };
+		return { ...options, apiKey, signal: work?.signal, transport: "sse" as const, fetch: guardedFetch };
 	}
 
-	// A registry consumer can start a stream without awaiting it inside run().
-	// Keep selection locked until even that detached stream has terminated.
-	function track(stream: AssistantMessageEventStream) {
-		busy++;
-		const finish = () => { busy--; };
-		void stream.result().then(finish, finish);
-		return stream;
+	// Cancellation revokes callbacks immediately, but even a detached registry
+	// stream must keep selection locked until Pi reports its terminal result.
+	function track(signal: AbortSignal | undefined, start: () => AssistantMessageEventStream) {
+		const work = reserve(signal);
+		try {
+			const stream = scope.run(work, start);
+			// Register before returning: lazyStream's onResult fires after result() resolves.
+			const finish = release.bind(null, work);
+			void stream.result().then(finish, finish);
+			return stream;
+		} catch (error) {
+			release(work);
+			throw error;
+		}
+	}
+
+	function registryStream(signal: AbortSignal | undefined, start: () => AssistantMessageEventStream) {
+		if (!scope.getStore()) throw new Error("Missing Codex admission");
+		return track(signal, start);
 	}
 
 	const provider: typeof native & { mypacHeadroomAllows(provider: string): boolean } = {
@@ -155,27 +175,24 @@ export function createCodexGuard(deps: Dependencies) {
 				return { auth: { apiKey: validate(work) } };
 			},
 		} },
-		stream: (model, context, options) => track(native.stream<"openai-codex-responses">(model, context, optionsFor(model, options))),
-		streamSimple: (model, context, options) => track(native.streamSimple(model, context, optionsFor(model, options))),
+		stream: (model, context, options) => registryStream(options?.signal, () =>
+			native.stream<"openai-codex-responses">(model, context, optionsFor(model, options))),
+		streamSimple: (model, context, options) => registryStream(options?.signal, () =>
+			native.streamSimple(model, context, optionsFor(model, options))),
 	};
 	// Keep managed dispatch separate from mutable provider overrides and ambient auth.
 	const direct = createModels();
 	direct.setProvider(provider);
 	function dispatch(model: Model<Api>, start: (target: Pick<Models, "stream" | "streamSimple">) => AssistantMessageEventStream, signal?: AbortSignal) {
-		let work: Work | undefined;
 		try {
-			work = reserve();
-			const target = model.provider === native.id ? direct : deps.other;
-			if (!target || (target !== direct && (!provider.mypacHeadroomAllows(model.provider) || model.api === "openai-codex-responses"))) {
-				throw new Error("Denied managed provider route");
-			}
-			const stream = scope.run(work, start, target);
-			// Register before returning: lazyStream's onResult fires after result() resolves.
-			const finish = release.bind(null, work);
-			void stream.result().then(finish, finish);
-			return stream;
+			return track(signal, () => {
+				if (model.provider === native.id) return start(direct);
+				if (!deps.other || !provider.mypacHeadroomAllows(model.provider) || model.api === "openai-codex-responses") {
+					throw new Error("Denied managed provider route");
+				}
+				return start(deps.other);
+			});
 		} catch (error) {
-			if (work) release(work);
 			return lazyStream(model, async () => { throw error; }, undefined, signal);
 		}
 	}
