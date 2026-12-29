@@ -807,6 +807,49 @@ test("a delayed start cannot restore routing after local stop", async () => {
 	assert.deepEqual(h.registered, []);
 });
 
+for (const routed of [false, true]) {
+	test(`status reports service transitions during stats revalidation (routed: ${routed})`, async () => {
+		for (const next of [undefined, { url: "http://127.0.0.1:8787", generation: "two", pid: 22 }]) {
+			const options = {};
+			const h = createHarness(options);
+			const command = h.commands.get("headroom").handler;
+			if (routed) await command("wrap", h.ctx);
+			else await h.service.wrap({});
+			h.notifications.length = 0;
+			options.stats = () => {
+				h.service.endpoint = next;
+				return { summary: { api_requests: 123 } };
+			};
+			await command("status", h.ctx);
+			assert.equal(h.notifications.length, 1);
+			const { message } = h.notifications[0];
+			assert.match(message, next ? /changed.*PID 22/i : /not running|unavailable/i);
+			assert.match(message, /Local route: off/);
+			assert.doesNotMatch(message, /Requests:|PID 1\)/);
+			assert.equal(h.ctx.modelRegistry.getRegisteredProviderConfig("openai"), undefined);
+			assert.equal(h.service.endpoint, next);
+		}
+	});
+}
+
+test("a delayed status cannot overwrite a newer local stop", async () => {
+	const delayed = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	const options = {};
+	const h = createHarness(options);
+	const command = h.commands.get("headroom").handler;
+	await command("wrap", h.ctx);
+	options.stats = () => { started.resolve(); return delayed.promise; };
+	const status = command("status", h.ctx);
+	await started.promise;
+	await command("stop", h.ctx);
+	h.service.endpoint = undefined;
+	delayed.resolve({});
+	await status;
+	assert.match(h.notifications.at(-1).message, /disabled locally/);
+	assert.equal(h.footerEvents.at(-1).data.status, "not_started");
+});
+
 test("stats from a replaced service never reach the footer, including on the same port", async () => {
 	const delayed = Promise.withResolvers();
 	const options = { stats: () => ({ tokens: { input: 5, saved: 1 } }) };

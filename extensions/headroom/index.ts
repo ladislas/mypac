@@ -2,7 +2,7 @@ import { getAgentDir, type ExtensionAPI, type ExtensionCommandContext, type Exte
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { buildProviderOverrides, formatStatus, getInstallGuidance, parseHeadroomArgs } from "./helpers.ts";
-import { controller, type Endpoint } from "./controller.ts";
+import { controller } from "./controller.ts";
 import { externalRoute, processIntent, readStats, type LocalIntent, type Route, type Wrap } from "./runtime.ts";
 import { didHeadroomStatsCountersReset, extractHeadroomStatsSnapshot, extractSessionHeadroomSavings, publishHeadroomFooterState, type HeadroomFooterState, type HeadroomFooterStatus, type HeadroomStatsSnapshot } from "./state.ts";
 
@@ -219,6 +219,10 @@ export function registerHeadroomExtension(
 			clear(ctx, "error");
 			return;
 		}
+		publishStats(ctx, status, snapshot);
+	}
+
+	function publishStats(ctx: HeadroomContext, status: "working" | "error", snapshot: unknown) {
 		const latest = routingState(ctx);
 		if (latest === "bypassed" || latest === "routing_pending") publishFooterState({ status: latest });
 		if (latest === "enabled") {
@@ -341,31 +345,46 @@ export function registerHeadroomExtension(
 		}
 	}
 
+	async function inspectService() {
+		try {
+			const endpoint = await service.inspect();
+			const shared = endpoint ? `ready at ${endpoint.url} (PID ${endpoint.pid})` : "not running or not ready";
+			return { endpoint, shared };
+		} catch (error) { return { endpoint: undefined, shared: String(error) }; }
+	}
+
 	async function handleStatus(ctx: CommandContext) {
 		const revision = routingRevision;
-		let endpoint: Endpoint | undefined;
-		let shared: string;
-		try {
-			endpoint = await service.inspect();
-			shared = endpoint ? `ready at ${endpoint.url} (PID ${endpoint.pid})` : "not running or not ready";
-		} catch (error) { shared = String(error); }
-		if (revision !== routingRevision) return;
-		if (active?.kind === "managed" && active.endpoint.generation !== endpoint?.generation) clear(ctx, "error");
-		const route = active;
-		const before = routingRevision;
-		const health = route?.kind === "external"
-			? await external(portOf(route)).then(() => ({ status: "healthy" }), () => undefined)
-			: endpoint && { status: "healthy", version: endpoint.version };
-		if (before !== routingRevision) return;
-		let snapshot = await refreshHeadroomStats(ctx, health ? "working" : "error");
-		if (!route && endpoint) {
-			snapshot = await stats(endpoint.url).catch(() => undefined);
-			if (!await current({ kind: "managed", endpoint })) return;
+		const attempt = operation;
+		const request = ++statsRevision;
+		const superseded = () => revision !== routingRevision || attempt !== operation || request !== statsRevision;
+		let { endpoint, shared } = await inspectService();
+		if (superseded()) return;
+
+		const externalRoute = active?.kind === "external" ? active : undefined;
+		const url = externalRoute?.endpoint.url ?? endpoint?.url;
+		const externalHealth = externalRoute && await external(portOf(externalRoute)).then(() => ({ status: "healthy" }), () => undefined);
+		if (superseded()) return;
+		let snapshot = url && (!active || routingState(ctx) === "enabled") ? await stats(url).catch(() => undefined) : undefined;
+		if (superseded()) return;
+
+		// A transition is itself a status result. Discard its old counters,
+		// not the notification, and never bind the replacement from status.
+		if (!externalRoute && endpoint) {
+			const latest = await inspectService();
+			if (superseded()) return;
+			if (endpoint.generation !== latest.endpoint?.generation) {
+				snapshot = undefined;
+				endpoint = latest.endpoint;
+				shared = `changed during status: ${latest.shared}`;
+			}
 		}
-		if (before !== routingRevision) return;
+		if (active?.kind === "managed" && active.endpoint.generation !== endpoint?.generation) clear(ctx, "error");
+		const health = externalRoute ? externalHealth : endpoint && { status: "healthy", version: endpoint.version };
+		if (active) snapshot = publishStats(ctx, health ? "working" : "error", snapshot);
 		notify(ctx, formatStatus({
-			routing: routingState(ctx), shared, local: route?.kind ?? "off",
-			baseUrl: route?.endpoint.url ?? endpoint?.url, health, stats: snapshot,
+			routing: routingState(ctx), shared, local: active?.kind ?? "off",
+			baseUrl: externalRoute?.endpoint.url ?? endpoint?.url, health, stats: snapshot,
 		}) + "\n" + routingDetails(ctx), health ? "info" : "warning");
 	}
 
