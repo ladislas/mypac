@@ -74,6 +74,10 @@ function readJournal(value: unknown): Journal {
 	return journal;
 }
 
+// No journal, parent or managed markers. Ordinary unbound providers may
+// continue this transcript, but never silently assign it to a Codex account.
+export class UnmanagedTranscript extends Error {}
+
 function requireLineage(valid: unknown): asserts valid {
 	if (!valid) throw new Error("Unknown or conflicting Codex session lineage; reopen the original or start a new session");
 }
@@ -114,8 +118,8 @@ export function openConversation(root: string, db: DatabaseSync, manager: Sessio
 		requireLineage(!closed && manager.getSessionId() === id && manager.getSessionFile() === file
 			&& manager.getHeader()?.parentSession === parent && isDeepStrictEqual(markers(entries), journal.markers));
 		validateTranscript(entries);
-		if (!journal.history.length) {
-			requireLineage(entries.every(e => ["model_change", "thinking_level_change", "session_info", "custom"].includes(e.type)));
+		if (!journal.history.length && !entries.every(e => ["model_change", "thinking_level_change", "session_info", "custom"].includes(e.type))) {
+			throw new UnmanagedTranscript("Unknown Codex session lineage; start a new session for managed Codex");
 		}
 	}
 

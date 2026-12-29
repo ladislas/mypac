@@ -44,8 +44,8 @@ export function assertEvaluationAllowed(agentDir: string, cwd: string) {
 	checkPrivate(path);
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
-		const row = db.prepare("SELECT slot FROM defaults WHERE scope = ?").get(repositoryId(cwd));
-		if (row && row.slot !== null) throw new Error("Cannot evaluate a repository with a managed Codex binding");
+		const rows = db.prepare("SELECT slot FROM defaults WHERE scope = ?").all(repositoryId(cwd));
+		if (rows.length > 1 || rows.some(row => row.slot !== null)) throw new Error("Cannot evaluate a repository with a managed Codex binding");
 	} finally {
 		db.close();
 	}
@@ -213,7 +213,7 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 	}
 
 	return {
-		createSlot, login, verify, setDefault, resolveDefault, identity, slots, openSession,
+		createSlot, login, verify, setDefault, resolveDefault, identity, slots, openSession, policyFor,
 		logout: (slot: string) => native(store(slot), runtime => runtime.logout(provider)),
 		close: () => db.close(),
 	};

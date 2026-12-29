@@ -10,11 +10,13 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
-- Add idle-only Codex account switching to the opt-in library. Saved conversations have one writer, retain account history across forks, and pause for confirmation on override resume or repository default changes. Missing saved transcripts block dispatch. Live Pi sessions are unchanged. ([#611](https://github.com/ladislas/mypac/issues/611))
+- Opt in with `MYPAC_MANAGED_CODEX=1` for `/codex` named login, defaults and session selection, verified footer quota and guarded direct SSE in Pi. Managed Codex bypasses Headroom and disables cache warming. ([#612](https://github.com/ladislas/mypac/issues/612))
 
-- Add private native Pi stores for named Codex accounts and atomic, identity-pinned defaults shared across linked worktrees. This opt-in library does not migrate logins or change live sessions. ([#610](https://github.com/ladislas/mypac/issues/610))
+- Add idle-only Codex account switching. Saved conversations have one writer, retain account history across forks, and pause for confirmation on override resume or repository default changes. Missing saved transcripts block dispatch. ([#611](https://github.com/ladislas/mypac/issues/611))
 
-- Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
+- Add private native Pi stores for named Codex accounts and atomic, identity-pinned defaults shared across linked worktrees. Existing logins are not imported. ([#610](https://github.com/ladislas/mypac/issues/610))
+
+- Add an opt-in Codex guard that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. ([#609](https://github.com/ladislas/mypac/issues/609))
 
 - Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
 

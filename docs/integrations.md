@@ -4,6 +4,32 @@
 
 If you configure Azure models outside this repository, change the provider ID `azure-openai-responses` to `azure` in your own `auth.json`, `models.json`, or `settings.json` entries, and update custom imports of the provider export path accordingly. The API ID `azure-openai-responses` and `AZURE_OPENAI_*` environment variable names are unchanged. This upgrade does not modify private configuration or credentials.
 
+## Managed Codex accounts (opt-in)
+
+Use this only with Pi 1.12.0, mypac extensions enabled, and a Git checkout. Set `MYPAC_MANAGED_CODEX=1` in your own shell for **each** managed Pi process. The default is off. Don't put credentials or account policy in the repository.
+
+### Sign in and migrate
+
+1. Start a fresh TUI with `MYPAC_MANAGED_CODEX=1 pi --provider openai-codex --model gpt-6-luna`. A blocked account before setup is expected. Don't submit work yet.
+2. Run `/codex login Work` and, if needed, `/codex login Personal`. Choose Pi's browser or device-code sign-in for each. Check the identities with `/codex list`. Each slot has a private native Pi store under the agent directory's `codex-accounts/`. Never copy tokens, symlink auth files, or export a bearer.
+3. Quit and stop other Codex processes before removing an old ambient Pi login. In ordinary Pi use native `/logout` for **openai-codex only**. Leave other providers alone. Restart with the opt-in. Managed verification and dispatch refuse an ambient Codex entry or unreadable Pi auth file; don't use ordinary `/login` to repair a named slot.
+4. Set `/codex repo Work` for this repository and its linked worktrees. Optionally set `/codex global Personal` for unbound repositories. Separate clones are independent. Use `/codex clear repo` or `/codex clear global` to remove a default. Run `/codex select` to activate or revalidate this session.
+
+### Switch and recover
+
+- Check the footer for the selected name, override, pending or blocked state and matching quota. A missing quota is not a reason to switch. In a bound repository select an `openai-codex` model; other provider routes are denied.
+- While idle, use `/codex select Personal` for this conversation only or `/codex default` to return. Review the disclosure before sharing existing context. Finish or clear queued work first. Neither a switch nor quota exhaustion replays a prompt.
+- On override resume, fork or reload, confirm again. Cancel leaves the saved choice intact and blocks work. After a repository default change, use `/codex select` to review the choices before resubmitting. A global default change does not move a live session.
+- For an expired login, try `/codex select` for native refresh. For a revoked login, sign in again to the **original identity**. `/codex logout NAME` signs out only that slot. A different identity does not inherit the previous identity's authorization. Restore missing original state or start a fresh session for unknown or legacy history. Close another writer or fork explicitly rather than deleting locks.
+
+### Coverage and limits
+
+Print, JSON and RPC can use an already authorized default but do not grant consent. If asked to select an account, open the repository in the TUI. A saved override still needs interactive confirmation each time it is reopened. [Evaluation children](evaluations.md) are not managed clients.
+
+For SDK use, set the same environment and agent directory, load mypac with `createAgentSessionServices`, create a fresh runtime per session via `createAgentSessionFromServices`, and await `session.bindExtensions({ mode: "print" })` before work. Check extension diagnostics and the managed native provider registration. Use `session.prompt`, the session model registry or its model runtime for independent completions. Emit `session_shutdown` before disposal. The pinned adapter reserves Pi work before prompt preparation. Raw agents, standalone pi-ai clients, custom streams and extension-suppressed runs are not supported entrypoints or a security boundary for arbitrary code.
+
+Managed Codex uses **guarded direct SSE**, even with external Headroom, until proxy identity, account continuity and compression are proven. No managed WebSockets, cache warming, or proxy fallback. Remove Codex model/provider overrides and inline API keys. Compaction and summaries use the same guarded route. Ordinary eligible providers can still use Headroom.
+
 ## Headroom
 
 The [`headroom`](../extensions/headroom/) extension can route supported Pi providers through a local [Headroom](https://github.com/chopratejas/headroom) context-optimization proxy.

@@ -149,7 +149,10 @@ async function fetchCodexUsage(): Promise<FooterProviderUsage | null> {
 		Accept: "application/json",
 	};
 	if (creds.accountId) headers["ChatGPT-Account-Id"] = creds.accountId;
-	const data = await fetchJson("https://chatgpt.com/backend-api/wham/usage", { method: "GET", headers });
+	return codexUsage(await fetchJson("https://chatgpt.com/backend-api/wham/usage", { method: "GET", headers }));
+}
+
+export function codexUsage(data: any): FooterProviderUsage | null {
 	if (!data) return null;
 
 	const windows: FooterUsageWindow[] = [];

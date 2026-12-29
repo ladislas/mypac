@@ -60,6 +60,8 @@ Trusted implementation evaluations may opt into an explicit built-in tool allowl
 }
 ```
 
+The runner rejects a source checkout with a managed Codex repository default before cloning, copying auth or launching Pi. Children do not inherit `MYPAC_MANAGED_CODEX`, named stores or global account defaults. A named login is not evaluation auth. See [managed Codex accounts](integrations.md#managed-codex-accounts-opt-in).
+
 Treat elevated tools and selected package resources as explicit trusted-evaluation policy, not defaults. Every child receives a disposable `HOME`, Pi config directory, repository clone, and fresh session directory. The runner copies only Pi authentication/model-catalog files needed for model access, strips common publication credentials, removes Git remotes, and never pushes, publishes, merges, or calls GitHub. Verification commands are trusted manifest input and run directly without a shell.
 
 ## Dry-run and execution

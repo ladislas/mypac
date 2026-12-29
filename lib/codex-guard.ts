@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createModels, lazyStream, type Api, type AssistantMessageEventStream, type Model, type Models, type StreamOptions } from "@earendil-works/pi-ai";
-import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
+import { createModels, lazyStream, type Api, type AssistantMessageEventStream, type Model, type Models, type Provider, type StreamOptions } from "@earendil-works/pi-ai";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+
+// Pi embeds providers/all for extensions, not the individual provider modules.
+export const codexCatalog = () => builtinProviders().find(provider => provider.id === "openai-codex") as Provider<"openai-codex-responses">;
 
 type Dispatch = Pick<Models, "stream" | "streamSimple" | "complete" | "completeSimple">;
 
@@ -36,7 +39,7 @@ function checkHeaders(names: Iterable<string>, source: "caller" | "native") {
 /** Opt-in Pi boundary. Wrap the entire operation (including prompt preparation,
  * tools and backoff) in run, not just the final model call. Uncovered calls fail closed. */
 export function createCodexGuard(deps: GuardDependencies) {
-	const native = openaiCodexProvider();
+	const native = codexCatalog();
 	const scope = new AsyncLocalStorage<Work>();
 	let current: Selection | undefined;
 	let generation = 0;
@@ -217,5 +220,13 @@ export function createCodexGuard(deps: GuardDependencies) {
 		requireIdle();
 		current = undefined;
 	}
-	return { provider, models, select, run, bind, clear };
+	function requireAdmission() {
+		validate(scope.getStore());
+	}
+	function verified() {
+		if (!current || selecting) return;
+		validate({ selection: current, active: true });
+		return current;
+	}
+	return { provider, models, select, run, bind, clear, verified, requireAdmission };
 }
