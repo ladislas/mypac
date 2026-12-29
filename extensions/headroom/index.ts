@@ -154,19 +154,24 @@ export function registerHeadroomExtension(
 		registrations.delete(provider);
 	}
 
-	function applyProviderOverrides(port: number, registry: Registry): void {
+	function applyProviderOverrides(port: number, registry: Registry, onlyMissing = false): boolean {
+		let changed = false;
 		for (const { provider, config } of buildProviderOverrides(port)) {
 			if (registry.getRegisteredNativeProvider(provider)
 				|| (registry.getRegisteredProviderConfig(provider) && !owns(registry, provider))
 				|| managedCodex(registry)?.mypacHeadroomAllows?.(provider) === false) {
+				if (registrations.has(provider)) changed = true;
 				removeOverride(registry, provider);
 				continue;
 			}
+			if (onlyMissing && owns(registry, provider)) continue;
 			pi.registerProvider(provider, config);
+			changed = true;
 			// Pi merges overrides into a new config object. Its identity detects later takeovers.
 			const effective = registry.getRegisteredProviderConfig(provider);
 			if (effective) registrations.set(provider, effective);
 		}
+		return changed;
 	}
 
 	function removeProviderOverrides(registry: Registry): void {
@@ -297,23 +302,26 @@ export function registerHeadroomExtension(
 	async function reconcile(ctx: HeadroomContext) {
 		const choice = intent.choice;
 		if (!choice || choice === "off") return;
-		const guard = managedCodex(ctx.modelRegistry);
-		const count = registrations.size;
-		for (const name of registrations.keys()) {
-			if (!owns(ctx.modelRegistry, name) || guard?.mypacHeadroomAllows?.(name) === false) removeOverride(ctx.modelRegistry, name);
+		if (!choice.external) {
+			const revision = routingRevision;
+			const endpoint = await service.inspect().catch(() => undefined);
+			if (revision !== routingRevision) return;
+			if (active?.kind !== "managed" || active.endpoint.generation !== endpoint?.generation) {
+				if (active) clear(ctx, "error");
+				if (endpoint) await wrap(ctx, choice, false);
+				return;
+			}
 		}
-		if (count !== registrations.size) {
-			routingRevision++;
-			setStatus(ctx, routingState(ctx));
-			await refreshHeadroomStats(ctx);
+		try {
+			if (!active || !applyProviderOverrides(portOf(active), ctx.modelRegistry, true)) return;
+		} catch (error) {
+			clear(ctx, "error");
+			notify(ctx, `Failed to reconcile Headroom routing: ${error}`, "error");
+			return;
 		}
-		if (choice.external || intent.choice !== choice) return;
-		const revision = routingRevision;
-		const endpoint = await service.inspect().catch(() => undefined);
-		if (revision !== routingRevision) return;
-		if (active?.kind === "managed" && active.endpoint.generation === endpoint?.generation) return;
-		if (active) clear(ctx, "error");
-		if (endpoint) await wrap(ctx, choice, false);
+		routingRevision++;
+		setStatus(ctx, routingState(ctx));
+		await refreshHeadroomStats(ctx);
 	}
 
 	async function handleStop(ctx: CommandContext, shared: boolean) {

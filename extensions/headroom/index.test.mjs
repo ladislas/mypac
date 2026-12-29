@@ -759,6 +759,41 @@ test("guard denial withdraws active overrides before another turn, even on an ex
 	assert.equal(h.footerEvents.at(-1).data.status, "bypassed");
 });
 
+for (const command of ["wrap", "wrap --external --port 9001"]) {
+	test(`${command} restores newly allowed providers without taking over other registrations`, async () => {
+		const h = createHarness();
+		const registry = h.ctx.modelRegistry;
+		let allowed = false;
+		const guard = { mypacHeadroomAllows: () => allowed };
+		registry.getRegisteredNativeProvider = name => name === "openai-codex" ? guard : undefined;
+		const other = { baseUrl: "https://other.invalid" };
+		registry.registerProvider("openai", other);
+		h.ctx.model = { provider: "anthropic", id: "test" };
+		await h.commands.get("headroom").handler(command, h.ctx);
+		const reconcile = () => h.events.get("before_agent_start")({}, h.ctx);
+		for (allowed of [true, false, true]) {
+			await reconcile();
+			assert.equal(!!registry.getRegisteredProviderConfig("anthropic"), allowed);
+			assert.equal(h.footerEvents.at(-1).data.status, allowed ? "working" : "bypassed");
+		}
+		await reconcile();
+		assert.deepEqual(h.registered.map(r => r.provider), ["anthropic", "anthropic"]);
+		assert.equal(registry.getRegisteredProviderConfig("openai"), other);
+		assert.equal(registry.getRegisteredNativeProvider("openai-codex"), guard);
+	});
+}
+
+test("reauthorization does not clear a pending model switch", async () => {
+	const h = createHarness({ setModelResult: false });
+	let allowed = false;
+	h.ctx.model = { provider: "anthropic", id: "test" };
+	h.ctx.modelRegistry.getRegisteredNativeProvider = name => name === "openai-codex" ? { mypacHeadroomAllows: () => allowed } : undefined;
+	await h.commands.get("headroom").handler("wrap", h.ctx);
+	allowed = true;
+	await h.events.get("turn_start")({ turnIndex: 1 }, h.ctx);
+	assert.equal(h.footerEvents.at(-1).data.status, "routing_pending");
+});
+
 test("a delayed start cannot restore routing after local stop", async () => {
 	const pending = Promise.withResolvers();
 	const started = Promise.withResolvers();
