@@ -10,6 +10,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
+- Add disposable macOS probes for Headroom connection ownership, cancelled Codex retries and streaming compression recovery. Managed Codex remains on guarded direct SSE. ([#613](https://github.com/ladislas/mypac/issues/613))
 - Opt in with `MYPAC_MANAGED_CODEX=1` for `/codex` named login, defaults and session selection, verified footer quota and guarded direct SSE in Pi. Managed Codex bypasses Headroom and disables cache warming. ([#612](https://github.com/ladislas/mypac/issues/612))
 
 - Add idle-only Codex account switching. Saved conversations have one writer, retain account history across forks, and pause for confirmation on override resume or repository default changes. Missing saved transcripts block dispatch. ([#611](https://github.com/ladislas/mypac/issues/611))

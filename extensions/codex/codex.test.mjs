@@ -28,7 +28,7 @@ async function fixture(t, { headroom = false } = {}) {
 			import { registerHeadroomExtension } from ${JSON.stringify(resolve("extensions/headroom/index.ts"))};
 			export default pi => registerHeadroomExtension(pi, { intent: {}, service: { inspect: async () => undefined } });
 		`);
-		extensions.push(path);
+		extensions.push(path, resolve("extensions/footer/index.ts"));
 	}
 	const accounts = openCodexAccounts(dir);
 	t.after(() => accounts.close());
@@ -73,8 +73,15 @@ async function fixture(t, { headroom = false } = {}) {
 		session.dispose();
 		await runtime.dispose();
 	});
-	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, quota, createRuntime };
+	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, tokens, quota, createRuntime };
 }
+
+test("disposable Headroom: cancelled retries, account isolation and tool output at the TLS upstream", {
+	skip: process.platform !== "darwin" || process.env.PAC_CODEX_TRANSPORT_PROBE !== "1", timeout: 60000,
+}, async t => {
+	const { validate } = await import("./headroom-probe.mjs");
+	await validate(t, await fixture(t));
+});
 
 function offline(home) {
 	// Pi installs Undici before loading extensions. Deny sockets independently
@@ -151,25 +158,34 @@ test("unbound managed Pi reports the actual account and bypasses even a replaced
 	}
 	const first = await listen();
 	const { port } = first.address();
-	const { session, accounts, cwd, work, runtime, model, attempts } = await fixture(t, { headroom: true });
+	const { session, accounts, cwd, work, runtime, model, attempts, quota } = await fixture(t, { headroom: true });
 	await accounts.setDefault(cwd, null);
 	await accounts.setDefault(null, work);
 	const notices = [];
 	const errors = [];
-	const label = () => runtime.getRegisteredNativeProvider("openai-codex").mypacCodexState().label;
+	const late = Promise.withResolvers();
+	const usage = used_percent => Response.json({ rate_limit: { primary_window: { used_percent } } });
+	quota.respond = init => new Headers(init.headers).get("chatgpt-account-id") === "Work" ? late.promise : usage(37);
+	const theme = { fg: (_, text) => text };
+	let footer;
+	const render = () => footer.render(200).join("\n");
 	await session.bindExtensions({ mode: "tui", onError: event => errors.push(event.error), uiContext: {
 		select: async (_, choices) => choices[0], notify: message => notices.push(message),
-		setWorkingMessage() {}, setWorkingVisible() {}, setStatus() {}, theme: { fg: (_, text) => text },
+		setWorkingMessage() {}, setWorkingVisible() {}, setStatus() {}, theme,
+		setFooter(factory) {
+			footer = factory({ requestRender() {} }, theme, { getGitBranch: () => "main", onBranchChange: () => () => {} });
+		},
 	} });
 	await session.prompt(`/headroom wrap --external --port ${port}`);
 	assert.deepEqual(errors, []);
 	assert.match(notices.at(-1), /guarded direct SSE/);
-	assert.equal(label(), "Work");
+	assert.match(render(), /Codex: Work/);
+	assert.match(render(), /Headroom bypassed/);
 	await session.prompt("first");
 	await new Promise(resolve => first.close(resolve));
 	await listen(port);
 	await session.prompt("/codex select Personal");
-	assert.equal(label(), "Personal (override)");
+	late.resolve(usage(96));
 	for (const method of ["stream", "streamSimple"]) {
 		const forged = { ...model, baseUrl: `http://127.0.0.1:${port}/v1` };
 		assert.equal((await runtime[method](forged, context).result()).stopReason, "error");
@@ -179,6 +195,8 @@ test("unbound managed Pi reports the actual account and bypasses even a replaced
 	assert.deepEqual(errors, []);
 	assert.match(notices.at(-1), /Headroom: bypassed[\s\S]*guarded direct SSE/);
 	assert.doesNotMatch(notices.at(-1), /Tokens removed|Average compression/);
+	assert.match(render(), /Codex: Personal \(override\).*63%/);
+	assert.match(render(), /Headroom bypassed/);
 	assert.deepEqual(attempts, [direct("Work"), direct("Personal"), direct("Personal")]);
 	assert.deepEqual(requests, Array(2).fill(["GET", "/health", false, false]));
 });
