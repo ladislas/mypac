@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { UnmanagedTranscript } from "../../lib/codex-conversation.ts";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
-import { catalog, codex, installBoundary, recovery, type Accounts, type Gate } from "./boundary.ts";
+import { additionalIdle, catalog, codex, installBoundary, recovery, type Accounts, type Gate } from "./boundary.ts";
 import { help, manage } from "./commands.ts";
 
 export default function (pi: ExtensionAPI) {
@@ -65,7 +65,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			accounts = openCodexAccounts();
 			const { session } = boundary;
-			gate.handle = accounts.openSession({ session, cwd: () => cwd, fetch });
+			gate.handle = accounts.openSession({ session, cwd: () => cwd, fetch, additionalIdle: () => additionalIdle(boundary) });
 			if (ctx.model?.provider !== codex && accounts.policyFor(cwd).source === "global" && !gate.handle.history().length) {
 				gate.blocked = undefined;
 				return;
@@ -87,9 +87,6 @@ export default function (pi: ExtensionAPI) {
 			if (ctx.mode !== "tui" || pending || !accounts || !gate.handle) throw new Error(gate.blocked || recovery);
 			const [action, ...rest] = args.trim().split(/\s+/);
 			const name = rest.join(" ");
-			const { session, ordinaryWork } = boundaries.get(ctx.sessionManager)!;
-			// Pi 1.12's pendingMessageCount omits next-turn custom messages.
-			if (ordinaryWork || session["_pendingNextTurnMessages"].length) throw new Error("Cannot switch with pending Pi messages");
 			pending = true;
 			gate.changed();
 			try {

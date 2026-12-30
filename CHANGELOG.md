@@ -57,6 +57,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Refuse managed Codex account changes if Pi work arrives during confirmation or authentication, including messages queued for the next turn. ([#612](https://github.com/ladislas/mypac/issues/612))
+
 - Keep Headroom running across Pi exits with a shared macOS LaunchAgent. `/headroom stop` affects only this window; use `stop --shared` to disable the service or `wrap --external --port <port>` for an independent proxy. ([#608](https://github.com/ladislas/mypac/issues/608))
 
 - Preserve provider ownership during Headroom routing changes. Keep status, notifications and footer in sync when switching models, bypassing compression for managed Codex or waiting for model reselection. ([#607](https://github.com/ladislas/mypac/issues/607))

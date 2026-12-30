@@ -289,3 +289,37 @@ test("an ordinary unbound transcript stays usable but cannot be assigned to Code
 	assert.equal((await runtime.completeSimple(model, context)).stopReason, "error");
 	assert.deepEqual(attempts, []);
 });
+
+test("a next-turn message arriving during consent stays with the original account", async t => {
+	const { session, attempts } = await fixture(t);
+	// A client can retain Pi's native method before the instance adapter is installed.
+	const enqueue = session.sendCustomMessage.bind(session);
+	const errors = [];
+	const consent = Promise.withResolvers();
+	const answer = Promise.withResolvers();
+	await session.bindExtensions({
+		mode: "tui", onError: event => errors.push(event.error),
+		uiContext: { notify() {}, select: async (_, choices) => {
+			consent.resolve();
+			await answer.promise;
+			return choices[0];
+		} },
+	});
+	const change = session.prompt("/codex select Personal");
+	await consent.promise;
+	const message = { customType: "fixture", content: "queued for Work", display: false };
+	await assert.rejects(session.sendCustomMessage(message, { deliverAs: "nextTurn" }), /select/i);
+	await enqueue(message, { deliverAs: "nextTurn" });
+	assert.equal(session.pendingMessageCount, 0);
+	assert.equal(session.agent.hasQueuedMessages(), false);
+	answer.resolve();
+	await change;
+	assert.deepEqual(attempts, []);
+	await session.prompt("consume queue");
+	assert.ok(session.messages.some(item => item.content === message.content));
+	assert.deepEqual(attempts, [direct("Work")]);
+	assert.match(errors.pop(), /idle/);
+	await session.prompt("/codex select Personal");
+	await session.prompt("deliberate new work");
+	assert.deepEqual(attempts, [direct("Work"), direct("Personal")]);
+});

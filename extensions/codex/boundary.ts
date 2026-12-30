@@ -21,6 +21,14 @@ interface Boundary {
 	ordinaryWork: number;
 }
 
+// Pi 1.12 omits these queues from pendingMessageCount and hasQueuedMessages.
+// Read them live both before asking and immediately before committing a choice.
+export function additionalIdle({ session, ordinaryWork }: Boundary) {
+	return ordinaryWork === 0 && session["_promptPreflightCount"] === 0
+		&& session["_pendingNextTurnMessages"].length === 0 && session["_pendingCustomMessages"].length === 0
+		&& session["_deferredSettledActions"].length === 0 && !session.isBashRunning && !session.hasPendingBashMessages;
+}
+
 // Pi 1.12 supplies only a read-only manager to extensions. Capture the owning
 // AgentSession before the first session_start callback (input is already too
 // late for prompt preparation). Only tagged sessions get instance adapters.
@@ -107,7 +115,7 @@ function protect(boundary: Boundary) {
 	const reload = session.reload.bind(session);
 	session.reload = async options => {
 		const gate = boundary.gate;
-		if (boundary.ordinaryWork || session["_pendingNextTurnMessages"].length) throw new Error("Cannot establish Pi is idle");
+		if (!additionalIdle(boundary)) throw new Error("Cannot establish Pi is idle");
 		if (!gate?.handle || (!gate.handle.history().length && other(session.model))) return reload(options);
 		return gate.handle.manage(() => reload(options));
 	};

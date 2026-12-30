@@ -5,7 +5,7 @@ import type { Identity } from "./codex-accounts.ts";
 import { openConversation, type Transition } from "./codex-conversation.ts";
 import { createCodexGuard, type GuardDependencies } from "./codex-guard.ts";
 
-export type SessionOptions = Pick<GuardDependencies, "fetch" | "other"> & {
+export type SessionOptions = Pick<GuardDependencies, "fetch" | "other" | "additionalIdle"> & {
 	session: GuardDependencies["session"] & { sessionManager: SessionManager };
 	cwd(): string;
 };

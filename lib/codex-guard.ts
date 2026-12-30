@@ -12,6 +12,7 @@ export interface GuardDependencies {
 	session: Pick<AgentSession, "isIdle" | "isRetrying" | "pendingMessageCount"> & {
 		agent: Pick<AgentSession["agent"], "hasQueuedMessages">;
 	};
+	additionalIdle?(): boolean;
 	other?: Pick<Models, "stream" | "streamSimple">;
 	// Stable repository + policy revision, or null for an unbound session.
 	repository(admitting?: boolean): string | null;
@@ -49,7 +50,7 @@ export function createCodexGuard(deps: GuardDependencies) {
 	function requireIdle() {
 		const { session } = deps;
 		if (busy || session.isIdle !== true || session.isRetrying !== false || session.pendingMessageCount !== 0
-			|| session.agent?.hasQueuedMessages?.() !== false) {
+			|| session.agent?.hasQueuedMessages?.() !== false || (deps.additionalIdle && deps.additionalIdle() !== true)) {
 			throw new Error("Cannot establish Pi is idle");
 		}
 	}
