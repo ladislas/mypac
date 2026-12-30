@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import extension from "./index.ts";
 import { buildLaunchCommand } from "./launcher.ts";
+import { createSubmission } from "./submission.ts";
 
 const repo = "ladislas/mypac";
 const issue = `https://github.com/${repo}/issues/550`;
@@ -259,16 +263,184 @@ test("open uses history only from the selected cwd and skips the mode picker for
 	}
 });
 
-test("one-go preserves quoted multiline context and starts new; ordinary launch stays draft-only", async () => {
+function isolatedWorkspace(t) {
+	const root = mkdtempSync(join(tmpdir(), "pac-submit-"));
+	const path = join(root, "workspace");
+	mkdirSync(path);
+	const { TMPDIR, TERM_PROGRAM } = process.env;
+	process.env.TMPDIR = root;
+	process.env.TERM_PROGRAM = "iTerm.app";
+	t.after(() => {
+		if (TMPDIR === undefined) delete process.env.TMPDIR;
+		else process.env.TMPDIR = TMPDIR;
+		if (TERM_PROGRAM === undefined) delete process.env.TERM_PROGRAM;
+		else process.env.TERM_PROGRAM = TERM_PROGRAM;
+		rmSync(root, { recursive: true, force: true });
+	});
+	return path;
+}
+
+function submissionId(command) {
+	assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT=|PAC_WORKTREE_DRAFT|--continue|--resume/);
+	const match = /\bPAC_WORKTREE_SUBMIT_ID=([a-f0-9-]{36}) /.exec(command);
+	assert.ok(match, command);
+	return match[1];
+}
+
+// Release independent startup handlers together, after each has loaded the extension.
+async function startChildren(path, commands) {
+	const children = commands.map((command) => {
+		const id = submissionId(command);
+		const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", `
+			import extension from ${JSON.stringify(new URL("./index.ts", import.meta.url).href)};
+			let start;
+			const sent = [];
+			extension({
+				registerCommand() {}, registerEntryRenderer() {}, appendEntry() {},
+				on(name, handler) { if (name === "session_start") start = handler; },
+				getCommands: () => [{ name: "pac-lwot", source: "prompt" }],
+				sendUserMessage: (...args) => sent.push(args),
+			});
+			process.once("message", async () => {
+				await start({ reason: "startup" }, { mode: "tui", cwd: process.cwd(), sessionManager: { getBranch: () => [] } });
+				process.send(sent);
+			});
+			process.send("ready");
+		`], { cwd: path, env: { ...process.env, PAC_WORKTREE_SUBMIT_ID: id }, stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 15000 });
+		const exit = once(child, "exit");
+		const ready = Promise.race([once(child, "message"), exit]).then(([message]) => assert.equal(message, "ready"));
+		return { child, ready, exit };
+	});
+	await Promise.all(children.map(({ ready }) => ready));
+	const results = await Promise.all(children.map(async ({ child, exit }) => {
+		const result = Promise.race([once(child, "message"), exit]);
+		child.send("start");
+		assert.deepEqual(await exit, [0, null]);
+		const [sent] = await result;
+		assert.ok(Array.isArray(sent));
+		return sent;
+	}));
+	return results.flat();
+}
+
+for (const race of [false, true]) {
+	test(`one-go timeout: ${race ? "concurrent automatic and recovery" : "sequential reuse"} submits once`, async (t) => {
+		const path = isolatedWorkspace(t);
+		const h = setup({ entries: [{ branch: legacy, path }], launchError: "timeout" });
+		await h.run("551", "pac-lwot-worktree");
+		const recovery = h.notices.at(-1).text.split("\n").at(-1);
+		const automatic = launch(h) ?? buildLaunchCommand(path, {
+			mode: "new", submit: { id: submissionId(recovery), extension: fileURLToPath(new URL("./index.ts", import.meta.url)) },
+		});
+		assert.equal(submissionId(automatic), submissionId(recovery));
+		for (const command of [automatic, recovery]) {
+			const prompt = `/pac-lwot ${pr}`;
+			assert.ok(!command.includes(prompt) && !command.includes(Buffer.from(prompt).toString("base64")));
+		}
+		const sent = race ? await startChildren(path, [automatic, recovery, recovery, automatic])
+			: [...await startChildren(path, [automatic]), ...await startChildren(path, [recovery])];
+		assert.deepEqual(sent, [[`/pac-lwot ${pr}`, { expandPromptTemplates: true }]]);
+	});
+}
+
+function startup(h, id) {
+	process.env.PAC_WORKTREE_SUBMIT_ID = id;
+	return h.events.get("session_start")({ reason: "startup" }, h.ctx);
+}
+
+test("identical explicit retries can each submit once, in either order", async (t) => {
+	const path = isolatedWorkspace(t);
+	const h = setup({ entries: [{ branch: legacy, path }], launchError: "timeout" });
+	h.ctx.cwd = path;
+	const invoke = async () => {
+		await h.run("551", "pac-lwot-worktree");
+		return submissionId(h.notices.at(-1).text.split("\n").at(-1));
+	};
+	for (const reverse of [false, true]) {
+		const ids = [await invoke(), await invoke()];
+		assert.notEqual(ids[0], ids[1]);
+		if (reverse) ids.reverse();
+		for (const id of ids) {
+			const before = h.sent.length;
+			await startup(h, id);
+			await startup(h, id);
+			assert.equal(h.sent.length, before + 1);
+		}
+	}
+});
+
+const submissionFile = (id) => join(tmpdir(), `pac-worktree-${process.getuid()}`, id);
+
+test("unclaimed launches expire at five minutes; cleanup preserves later pending launches", async (t) => {
+	const h = setup();
+	h.ctx.cwd = isolatedWorkspace(t);
+	let now = Date.now();
+	t.mock.method(Date, "now", () => now);
+	const create = () => createSubmission(h.ctx.cwd, `/pac-lwot ${pr}`);
+	const expired = create(), interrupted = create(), lastChance = create();
+	const claimed = `${submissionFile(interrupted)}.claimed`;
+	renameSync(submissionFile(interrupted), claimed);
+	now += 299_999;
+	const pending = create();
+	await startup(h, lastChance);
+	assert.equal(h.sent.length, 1);
+	now++;
+	await startup(h, expired);
+	assert.equal(h.sent.length, 1);
+	create();
+	assert.equal(existsSync(submissionFile(expired)), false);
+	assert.equal(existsSync(claimed), false);
+	await startup(h, pending);
+	assert.equal(h.sent.length, 2);
+});
+
+test("failed sends never restore a consumed authorization", async (t) => {
+	const h = setup();
+	h.ctx.cwd = isolatedWorkspace(t);
+	const id = createSubmission(h.ctx.cwd, `/pac-lwot ${pr}`);
+	h.pi.sendUserMessage = () => {
+		assert.equal(existsSync(submissionFile(id)), false);
+		throw new Error("interrupted send");
+	};
+	assert.throws(() => startup(h, id), /interrupted send/);
+	await startup(h, id);
+});
+
+test("malformed, missing, non-private and unclaimable handoffs never submit", async (t) => {
+	const h = setup();
+	h.ctx.cwd = isolatedWorkspace(t);
+	const create = (prompt = `/pac-lwot ${pr}`) => createSubmission(h.ctx.cwd, prompt);
+	const id = create();
+	const file = submissionFile(id);
+	assert.equal(statSync(file).mode & 0o777, 0o600);
+	assert.equal(statSync(dirname(file)).mode & 0o777, 0o700);
+	await startup(h, `../pac-worktree-${process.getuid()}/${id}`);
+	await startup(h, "00000000-0000-4000-8000-000000000000");
+	for (const prompt of ["/other", "/pac-lwot not-a-target", `/pac-lwot ${pr}\0`]) await startup(h, create(prompt));
+	const malformed = create();
+	writeFileSync(submissionFile(malformed), "{");
+	await startup(h, malformed);
+	chmodSync(file, 0o644);
+	await startup(h, id);
+	chmodSync(file, 0o600);
+	mkdirSync(`${file}.claimed`);
+	await startup(h, id);
+	assert.equal(h.sent.length, 0);
+	chmodSync(dirname(file), 0o755);
+	assert.throws(() => create(), /Unsafe worktree handoff directory/);
+});
+
+test("one-go preserves quoted multiline context and starts new; ordinary launch stays draft-only", async (t) => {
+	const path = isolatedWorkspace(t);
 	const args = `"\n551\nTwo  spaces; 'quoted' $HOME\n"`;
 	for (const oneGo of [false, true]) {
-		const h = setup({ heads: { [legacy]: tip }, entries: oneGo ? [{ branch: legacy, path: "/old/path" }] : [] });
+		const h = setup({ heads: { [legacy]: tip }, entries: oneGo ? [{ branch: legacy, path }] : [] });
 		await h.run(oneGo ? args : "551", oneGo ? "pac-lwot-worktree" : "pac-worktree");
 		const command = launch(h) ?? h.notices.at(-1).text;
 		if (oneGo) {
-			const token = /PAC_WORKTREE_SUBMIT=([a-zA-Z0-9+/=]+)/.exec(command)?.[1];
-			assert.equal(Buffer.from(token, "base64").toString(), `/pac-lwot "\n${pr}\nTwo  spaces; 'quoted' $HOME\n"`);
-			assert.doesNotMatch(command, /--continue|--resume|PAC_WORKTREE_DRAFT/);
+			h.ctx.cwd = path;
+			await startup(h, submissionId(command));
+			assert.deepEqual(h.sent, [[`/pac-lwot "\n${pr}\nTwo  spaces; 'quoted' $HOME\n"`, { expandPromptTemplates: true }]]);
 		} else {
 			assert.match(command, /PAC_WORKTREE_DRAFT_ISSUE=.*\/pull\/551/);
 			assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT/);
@@ -283,7 +455,7 @@ test("one-go never dispatches scratch or menu commands", async () => {
 	assert.match(h.notices.at(-1).text, /Usage: \/pac-lwot-worktree/);
 });
 
-test("child startup consumes handoff once; reload and missing prompt cannot submit", async () => {
+test("startup clears legacy and ineligible handoffs without consuming a valid ID", async (t) => {
 	const h = setup();
 	const texts = [];
 	h.ctx.ui.setEditorText = (text) => texts.push(text);
@@ -293,14 +465,42 @@ test("child startup consumes handoff once; reload and missing prompt cannot subm
 	assert.deepEqual(texts, [`/pac-lwot ${issue}`]);
 	assert.equal(h.sent.length, 0);
 	const prompt = `/pac-lwot ${pr}`;
-	const submit = () => { process.env.PAC_WORKTREE_SUBMIT = Buffer.from(prompt).toString("base64"); };
-	submit(); await start("startup"); await start("startup");
-	submit(); await start("reload");
-	h.pi.getCommands = () => [];
-	submit(); await start("startup");
-	assert.deepEqual(h.sent, [[prompt, { expandPromptTemplates: true }]]);
-	assert.match(h.notices.at(-1).text, /Nothing was submitted/);
+	process.env.PAC_WORKTREE_SUBMIT = Buffer.from(prompt).toString("base64");
+	await start("startup");
 	assert.equal(process.env.PAC_WORKTREE_SUBMIT, undefined);
+	assert.equal(h.sent.length, 0);
+	const path = isolatedWorkspace(t);
+	const id = createSubmission(path, prompt);
+	const attempt = async (reason = "startup") => {
+		process.env.PAC_WORKTREE_SUBMIT_ID = id;
+		await start(reason);
+		assert.equal(process.env.PAC_WORKTREE_SUBMIT_ID, undefined);
+		assert.equal(process.env.PAC_WORKTREE_SUBMIT, undefined);
+	};
+	h.ctx.cwd = join(tmpdir(), "other-workspace");
+	mkdirSync(h.ctx.cwd);
+	await attempt();
+	h.ctx.cwd = path;
+	process.env.PAC_WORKTREE_SUBMIT = Buffer.from(prompt).toString("base64");
+	await attempt();
+	for (const reason of ["reload", "resume", "new", "fork"]) await attempt(reason);
+	h.ctx.mode = "rpc";
+	await attempt();
+	h.ctx.mode = "tui";
+	h.ctx.sessionManager.getBranch = () => [{ type: "message" }];
+	await attempt();
+	h.ctx.sessionManager.getBranch = () => [];
+	const template = h.pi.getCommands()[0];
+	for (const commands of [[], [template, template], [{ ...template, source: "extension" }]]) {
+		h.pi.getCommands = () => commands;
+		await attempt();
+	}
+	assert.equal(h.sent.length, 0);
+	assert.match(h.notices.at(-1).text, /Nothing was submitted/);
+	h.pi.getCommands = () => [template];
+	await attempt();
+	await attempt();
+	assert.deepEqual(h.sent, [[prompt, { expandPromptTemplates: true }]]);
 });
 
 test("launch failure retains workspace and reports exact single-line recovery", { skip: process.platform !== "darwin" }, async () => {

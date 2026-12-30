@@ -28,7 +28,7 @@ Skip the reopen question by appending `--continue`, `--resume`, or `--new` to an
 
 ## Submit in one step
 
-`/pac-lwot-worktree 577` opens a **fresh** conversation in the selected workspace and submits `/pac-lwot` once instead of preparing a draft. You can paste a quoted multiline handoff:
+`/pac-lwot-worktree 577` opens a **fresh** conversation in the selected workspace and submits `/pac-lwot` at most once instead of preparing a draft. You can paste a quoted multiline handoff:
 
 ```text
 /pac-lwot-worktree "
@@ -46,5 +46,9 @@ Use authenticated `gh` for GitHub targets, Worktrunk for worktree and hook manag
 Launch progress appears above the editor. Each result gets its own transcript entry, without entering model context. Results restore with saved Pi sessions; Pi 1.12.0 does not save a session that has never had a conversation.
 
 Automatic launch needs macOS and iTerm. If launch fails or is unsupported, the result includes a single shell-safe command to start Pi in the retained worktree with the requested session mode or handoff.
+
+For `/pac-lwot-worktree`, use the recovery command **within five minutes of the original launch attempt**. It shares a single-use ID with automatic launch, so even after a timeout only one window can submit. The prompt stays in a private temporary file outside the worktree until claimed. Later one-step launches clean up expired files.
+
+If a window closes before claiming the ID, the original deadline still applies. Once claimed, Escape, interruption or a failed send won't make it reusable. Check whether work already started before running `/pac-lwot-worktree 577` again after expiry or failure: each explicit retry authorizes a separate submission, even with identical arguments.
 
 For maintainers, run the focused tests with `node --experimental-strip-types --test extensions/pac-worktree/*.test.mjs`. The Worktrunk fixture requires `wt` 0.75.0; on macOS, set `PAC_WORKTREE_TEST_ITERM=1` for the runtime tests to exercise actual iTerm launches with an offline fixture model instead of a terminal harness.
