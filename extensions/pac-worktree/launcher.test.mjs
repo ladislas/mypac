@@ -35,7 +35,7 @@ test("iTerm launch creates a new window via a static script and argv, never writ
 	assert.ok(!args[1].includes(path));
 });
 
-test("shell launch finds Pi via .zshrc, preserves arbitrary cwd, and passes no prompt arguments", { skip: process.platform !== "darwin" }, () => {
+test("only automatic launch reads .zshrc and accepts a second Pi without the draft", { skip: process.platform !== "darwin" }, () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "pac-launch-")));
 	try {
 		const path = join(root, `a 'quote' "double" \\ slash $HOME \`id\`; echo injected\nline`);
@@ -44,10 +44,13 @@ test("shell launch finds Pi via .zshrc, preserves arbitrary cwd, and passes no p
 		writeFileSync(fakePi, '#!/bin/sh\nprintf "%s\\0" "$PWD" "$PAC_WORKTREE_DRAFT_ISSUE" "$#"\n', { mode: 0o755 });
 		writeFileSync(join(root, ".zprofile"), 'export PATH=/usr/bin:/bin\n');
 		writeFileSync(join(root, ".zshrc"), 'export PATH="$ZDOTDIR:$PATH"\n');
-		const output = execFileSync("/bin/sh", ["-c", buildLaunchCommand(path, draft)], {
-			env: { ...process.env, ZDOTDIR: root },
-		}).toString().split("\0").filter(Boolean);
-		assert.deepEqual(output, [path, issue, "0"]);
+		for (const manual of [false, true]) {
+			const output = execFileSync("/bin/sh", ["-c", buildLaunchCommand(path, draft, manual)], {
+				env: { ...process.env, ZDOTDIR: root, PATH: manual ? `${root}:/usr/bin:/bin` : "/usr/bin:/bin" },
+				input: "pi\nexit\n", stdio: "pipe", encoding: "utf8",
+			});
+			assert.deepEqual(output.split("\0"), manual ? [path, issue, "0", ""] : [path, issue, "0", path, "", "0", ""]);
+		}
 	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 

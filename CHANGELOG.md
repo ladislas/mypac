@@ -27,6 +27,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Keep the iTerm2 window open at an interactive zsh prompt in the selected worktree when Pi exits after `/pac-worktree` or `/pac-lwot-worktree`. ([#628](https://github.com/ladislas/mypac/issues/628))
+
 - Mark clipped footer text with a single dimmed `…` instead of three bright dots. ([#623](https://github.com/ladislas/mypac/issues/623))
 
 - Refuse evaluations of repositories bound to a named Codex account before cloning or copying auth. Isolated children do not inherit managed accounts or defaults. ([#612](https://github.com/ladislas/mypac/issues/612))

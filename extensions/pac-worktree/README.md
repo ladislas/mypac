@@ -45,10 +45,12 @@ Use authenticated `gh` for GitHub targets, Worktrunk for worktree and hook manag
 
 Launch progress appears above the editor. Each result gets its own transcript entry, without entering model context. Results restore with saved Pi sessions; Pi 1.12.0 does not save a session that has never had a conversation.
 
-Automatic launch needs macOS and iTerm. If launch fails or is unsupported, the result includes a single shell-safe command to start Pi in the retained worktree with the requested session mode or handoff.
+On macOS with iTerm2, both commands start Pi immediately. When Pi exits (including via Ctrl+C), the same window opens an interactive zsh prompt in the selected worktree. An interrupt that only cancels a turn leaves Pi in control. Run `git status`, restart `pi` without replaying the handoff, or type `exit` to end the shell session. Your iTerm2 profile controls whether the window closes.
+
+If automatic launch fails or is unsupported, run the supplied one-line command in your existing shell. It starts Pi in the retained worktree with the requested session mode or handoff, then returns to your original shell.
 
 For `/pac-lwot-worktree`, use the recovery command **within five minutes of the original launch attempt**. It shares a single-use ID with automatic launch, so even after a timeout only one window can submit. The prompt stays in a private temporary file outside the worktree until claimed. Later one-step launches clean up expired files.
 
 If a window closes before claiming the ID, the original deadline still applies. Once claimed, Escape, interruption or a failed send won't make it reusable. Check whether work already started before running `/pac-lwot-worktree 577` again after expiry or failure: each explicit retry authorizes a separate submission, even with identical arguments.
 
-For maintainers, run the focused tests with `node --experimental-strip-types --test extensions/pac-worktree/*.test.mjs`. The Worktrunk fixture requires `wt` 0.75.0; on macOS, set `PAC_WORKTREE_TEST_ITERM=1` for the runtime tests to exercise actual iTerm launches with an offline fixture model instead of a terminal harness.
+For maintainers, run the focused tests with `node --experimental-strip-types --test extensions/pac-worktree/*.test.mjs`. The Worktrunk fixture requires `wt` 0.75.0. On macOS, the runtime tests use an offline model and a pseudo-terminal. For the optional GUI check, use an isolated iTerm2 instance with a disposable profile named `pac-worktree-fixture` set to close sessions on exit. Set `PAC_WORKTREE_TEST_ITERM=1` to run the fixture there instead.
