@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildLaunchCommand, launchPi } from "./launcher.ts";
 import { parseHandoff } from "./sessions.ts";
+import { createSubmission } from "./submission.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
 const cli = fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", import.meta.url));
@@ -23,6 +24,8 @@ const windows = () => execFileSync("/usr/bin/osascript", ["-e", 'tell applicatio
 for (const tui of ["regular", "fullscreen"]) {
 	test(`pinned Pi (${tui}): launch, show progress, and restore transcript results`, { skip: process.platform !== "darwin" }, async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "pac-worktree-runtime-")));
+		const previous = process.env.TMPDIR;
+		process.env.TMPDIR = root;
 		try {
 			const cwd = join(root, `space 'quote' $HOME \\ backslash\nnewline`);
 			const agent = join(root, "agent");
@@ -124,7 +127,7 @@ expect {
 				if (gui) {
 					const original = windows();
 					const result = await launchPi({ exec: async (cmd, argv) => {
-						argv[argv.length - 1] = `env ZDOTDIR=${posixQuote(root)} PI_CODING_AGENT_SESSION_DIR= PAC_WORKTREE_UI_PROBE=${probeMode || "''"} ${argv.at(-1)}`;
+						argv[argv.length - 1] = `env ZDOTDIR=${posixQuote(root)} TMPDIR=${posixQuote(root)} PI_CODING_AGENT_SESSION_DIR= PAC_WORKTREE_UI_PROBE=${probeMode || "''"} ${argv.at(-1)}`;
 						const child = spawnSync(cmd, argv, { encoding: "utf8", timeout: 5000 });
 						assert.ifError(child.error);
 						return { code: child.status, stdout: child.stdout, stderr: child.stderr };
@@ -159,7 +162,7 @@ expect {
 			}
 			const context = `\n${url}\nKeep  double spacing, "quotes", 'apostrophes', $HOME and \\slashes.\n`;
 			const invocation = parseHandoff(`"${context.replace(url, "551").replaceAll('"', '\\"')}"`).prompt(url);
-			const sent = await run({ mode: "new", submit: { prompt: invocation, extension } });
+			const sent = await run({ mode: "new", submit: { id: createSubmission(cwd, invocation), extension } });
 			assert.deepEqual(sent.filter((event) => event.cwd), [{ cwd, editor: "", history: 0 }]);
 			assert.deepEqual(sent.filter((event) => event.input), [{ input: invocation }], JSON.stringify(sent));
 			const modelCalls = sent.filter((event) => event.prompt);
@@ -185,6 +188,10 @@ expect {
 			assert.ok(!exercise.some((event) => event.input || event.prompt));
 			const restored = await run({ mode: "continue" }, "restore");
 			assert.deepEqual(restored.find((event) => event.results)?.results, results);
-		} finally { rmSync(root, { force: true, recursive: true }); }
+		} finally {
+			if (previous === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = previous;
+			rmSync(root, { force: true, recursive: true });
+		}
 	});
 }

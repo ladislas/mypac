@@ -6,6 +6,7 @@ import { buildIssueBranch, formatCurrentWorktreeStatus, formatDirtyState, format
 import { buildLaunchCommand, launchPi, type Launch, type SessionMode } from "./launcher.ts";
 import { registerWorktreeResult, worktreeProgress, type WorktreeProgress } from "./progress.ts";
 import { chooseSession, modes, parseHandoff } from "./sessions.ts";
+import { consumeSubmission, createSubmission } from "./submission.ts";
 import { fetchHead, listWorktrees, localBranches, prepareWorkspace, remoteStatus } from "./workspace.ts";
 
 const usage = "Usage: /pac-worktree <issue-or-PR number/URL> [--type feature|bugfix|release], pr <target>, scratch [short-name], branch <name>, open, list, status. Reopen with --continue, --resume, or --new.";
@@ -16,15 +17,19 @@ export default function pacWorktreeExtension(pi: ExtensionAPI): void {
 	registerWorktreeResult(pi);
 	pi.on("session_start", (event, ctx) => {
 		const draft = process.env.PAC_WORKTREE_DRAFT_ISSUE;
-		const submit = process.env.PAC_WORKTREE_SUBMIT;
+		const id = process.env.PAC_WORKTREE_SUBMIT_ID;
+		const legacy = process.env.PAC_WORKTREE_SUBMIT;
+		delete process.env.PAC_WORKTREE_SUBMIT_ID;
 		delete process.env.PAC_WORKTREE_DRAFT_ISSUE;
 		delete process.env.PAC_WORKTREE_SUBMIT;
 		if (event.reason !== "startup" || ctx.mode !== "tui") return;
-		if (submit) {
-			const prompt = Buffer.from(submit, "base64").toString();
+		if (id !== undefined || legacy !== undefined) {
 			const available = pi.getCommands().filter(({ name }) => name === "pac-lwot");
-			if (ctx.sessionManager.getBranch().some(({ type }) => type === "message") || !prompt.startsWith("/pac-lwot ") || available.length !== 1 || available[0].source !== "prompt") {
-				worktreeProgress(pi, ctx).finish("error", "One-go launch stopped", "Expected a fresh session with one /pac-lwot prompt template. Nothing was submitted.");
+			const fresh = !ctx.sessionManager.getBranch().some(({ type }) => type === "message");
+			const eligible = fresh && available.length === 1 && available[0].source === "prompt";
+			const prompt = eligible && id && legacy === undefined ? consumeSubmission(id, ctx.cwd) : undefined;
+			if (!prompt) {
+				worktreeProgress(pi, ctx).finish("error", "One-go launch stopped", "Expected an unused, unexpired handoff for this workspace and a fresh session with one /pac-lwot prompt template. Nothing was submitted.");
 				return;
 			}
 			pi.sendUserMessage(prompt, { expandPromptTemplates: true });
@@ -167,7 +172,7 @@ async function openWorkspace(pi: ExtensionAPI, ctx: ExtensionCommandContext, pro
 	const launch: Launch = {
 		mode,
 		draft: workspace.created ? target?.draft : undefined,
-		submit: target?.submit ? { prompt: target.submit, extension: fileURLToPath(import.meta.url) } : undefined,
+		submit: target?.submit ? { id: createSubmission(workspace.path, target.submit), extension: fileURLToPath(import.meta.url) } : undefined,
 	};
 	progress.step("Open Pi in iTerm");
 	const launched = await launchPi(pi, workspace.path, launch);

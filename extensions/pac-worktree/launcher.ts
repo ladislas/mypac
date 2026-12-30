@@ -10,7 +10,7 @@ const itermScript = `on run argv
 end run`;
 
 export type SessionMode = "continue" | "resume" | "new";
-export type Launch = { mode: SessionMode; draft?: string; submit?: { prompt: string; extension: string } };
+export type Launch = { mode: SessionMode; draft?: string; submit?: { id: string; extension: string } };
 
 // The sentinel preserves trailing newlines through command substitution. Dynamic
 // arguments are never part of the shell script; encoding keeps recovery one line.
@@ -21,7 +21,7 @@ export function buildLaunchCommand(path: string, launch: Launch, manual = false)
 	const submit = launch.mode === "new" ? launch.submit : undefined;
 	const draft = launch.mode === "new" && !submit ? launch.draft : undefined;
 	const args = [shellScript, "pac-worktree", encode(path), submit ? encode(submit.extension) : "-"];
-	if (submit) args.push("env", `PAC_WORKTREE_SUBMIT=${encode(submit.prompt)}`);
+	if (submit) args.push("env", `PAC_WORKTREE_SUBMIT_ID=${submit.id}`);
 	else if (draft) args.push("env", `PAC_WORKTREE_DRAFT_ISSUE=${draft}`);
 	args.push("pi");
 	if (launch.mode !== "new") args.push(`--${launch.mode}`);
