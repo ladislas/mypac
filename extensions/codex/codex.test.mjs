@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, SessionManager } from "@earendil-works/pi-coding-agent";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
 
-async function fixture(t) {
+async function fixture(t, { headroom = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "managed-pi-"));
 	const cwd = join(dir, "repo");
 	execFileSync("git", ["init", cwd], { stdio: "pipe", env: { HOME: dir, PATH: process.env.PATH } });
@@ -18,6 +20,16 @@ async function fixture(t) {
 		for (const name in env) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name];
 		rmSync(dir, { recursive: true, force: true });
 	});
+	const extensions = [resolve("extensions/codex/index.ts")];
+	if (headroom) {
+		// Use real external health checks without consulting the user's LaunchAgent.
+		const path = join(dir, "headroom.ts");
+		writeFileSync(path, `
+			import { registerHeadroomExtension } from ${JSON.stringify(resolve("extensions/headroom/index.ts"))};
+			export default pi => registerHeadroomExtension(pi, { intent: {}, service: { inspect: async () => undefined } });
+		`);
+		extensions.push(path, resolve("extensions/footer/index.ts"));
+	}
 	const accounts = openCodexAccounts(dir);
 	t.after(() => accounts.close());
 	const attempts = [];
@@ -46,7 +58,7 @@ async function fixture(t) {
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
 	async function createRuntime({ sessionManager, sessionStartEvent }) {
 		const services = await createAgentSessionServices({ cwd, agentDir: dir, resourceLoaderOptions: {
-			additionalExtensionPaths: [resolve("extensions/codex/index.ts")], noSkills: true, noPromptTemplates: true, noThemes: true,
+			additionalExtensionPaths: extensions, noSkills: true, noPromptTemplates: true, noThemes: true,
 		} });
 		assert.deepEqual(services.resourceLoader.getExtensions().errors, []);
 		const [model] = await services.modelRuntime.getAvailable("openai-codex");
@@ -61,8 +73,15 @@ async function fixture(t) {
 		session.dispose();
 		await runtime.dispose();
 	});
-	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, quota, createRuntime };
+	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, tokens, quota, createRuntime };
 }
+
+test("disposable Headroom: cancelled retries, account isolation and tool output at the TLS upstream", {
+	skip: process.platform !== "darwin" || process.env.PAC_CODEX_TRANSPORT_PROBE !== "1", timeout: 60000,
+}, async t => {
+	const { validate } = await import("./headroom-probe.mjs");
+	await validate(t, await fixture(t));
+});
 
 function offline(home) {
 	// Pi installs Undici before loading extensions. Deny sockets independently
@@ -123,6 +142,63 @@ test("Pi session and both independent registry paths use guarded direct SSE", as
 	await runtime.setRuntimeApiKey("openai-codex", "other");
 	assert.equal((await runtime.complete(model, context)).stopReason, "error");
 	assert.deepEqual(attempts, Array(4).fill(direct("Work")));
+});
+
+test("unbound managed Pi reports the actual account and bypasses even a replaced external listener", async t => {
+	const requests = [];
+	async function listen(port = 0) {
+		const server = createServer((req, res) => {
+			requests.push([req.method, req.url, !!req.headers.authorization, !!req.headers["chatgpt-account-id"]]);
+			res.end(JSON.stringify({ service: "headroom-proxy", status: "healthy", ready: true, config: { exclude_tools: ["bash"] } }));
+		});
+		server.listen(port, "127.0.0.1");
+		await once(server, "listening");
+		t.after(() => server.close());
+		return server;
+	}
+	const first = await listen();
+	const { port } = first.address();
+	const { session, accounts, cwd, work, runtime, model, attempts, quota } = await fixture(t, { headroom: true });
+	await accounts.setDefault(cwd, null);
+	await accounts.setDefault(null, work);
+	const notices = [];
+	const errors = [];
+	const late = Promise.withResolvers();
+	const usage = used_percent => Response.json({ rate_limit: { primary_window: { used_percent } } });
+	quota.respond = init => new Headers(init.headers).get("chatgpt-account-id") === "Work" ? late.promise : usage(37);
+	const theme = { fg: (_, text) => text };
+	let footer;
+	const render = () => footer.render(200).join("\n");
+	await session.bindExtensions({ mode: "tui", onError: event => errors.push(event.error), uiContext: {
+		select: async (_, choices) => choices[0], notify: message => notices.push(message),
+		setWorkingMessage() {}, setWorkingVisible() {}, setStatus() {}, theme,
+		setFooter(factory) {
+			footer = factory({ requestRender() {} }, theme, { getGitBranch: () => "main", onBranchChange: () => () => {} });
+		},
+	} });
+	await session.prompt(`/headroom wrap --external --port ${port}`);
+	assert.deepEqual(errors, []);
+	assert.match(notices.at(-1), /guarded direct SSE/);
+	assert.match(render(), /Codex: Work/);
+	assert.match(render(), /Headroom bypassed/);
+	await session.prompt("first");
+	await new Promise(resolve => first.close(resolve));
+	await listen(port);
+	await session.prompt("/codex select Personal");
+	late.resolve(usage(96));
+	for (const method of ["stream", "streamSimple"]) {
+		const forged = { ...model, baseUrl: `http://127.0.0.1:${port}/v1` };
+		assert.equal((await runtime[method](forged, context).result()).stopReason, "error");
+		assert.equal((await runtime[method](model, context).result()).stopReason, "stop");
+	}
+	await session.prompt("/headroom status");
+	assert.deepEqual(errors, []);
+	assert.match(notices.at(-1), /Headroom: bypassed[\s\S]*guarded direct SSE/);
+	assert.doesNotMatch(notices.at(-1), /Tokens removed|Average compression/);
+	assert.match(render(), /Codex: Personal \(override\).*63%/);
+	assert.match(render(), /Headroom bypassed/);
+	assert.deepEqual(attempts, [direct("Work"), direct("Personal"), direct("Personal")]);
+	assert.deepEqual(requests, Array(2).fill(["GET", "/health", false, false]));
 });
 
 test("TUI switches, stale quota, reload consent and native summaries share the live guard", async t => {

@@ -73,6 +73,21 @@ When `enabled` is absent or `false`, Headroom does not start automatically. Manu
 
 Routed Codex uses HTTP/SSE because Headroom 0.46.0 does not reliably track tool identity over WebSockets. The managed service always excludes `bash` from lossy compression and keeps normal retries. Configure the exclusion yourself for external proxies. A native account guard retains ownership: managed Codex stays on guarded direct SSE even after external wrap. Service health does not prove which connection receives credentials.
 
+### Managed Codex transport validation
+
+**Compression remains disabled.** [#613](https://github.com/ladislas/mypac/issues/613) still needs end-to-end recovery on Codex SSE and a production transport that verifies the receiving connection. [#608](https://github.com/ladislas/mypac/issues/608) separately needs native disablement and restoration checks across login in a disposable macOS account or VM.
+
+Reproduce on macOS with the pinned Pi 1.12.0 and mise Headroom 0.46.0 installation. Run these separately; neither enables managed routing.
+
+```sh
+PAC_HEADROOM_PROBE=1 node --test extensions/headroom/launch-agent.test.mjs
+PAC_CODEX_TRANSPORT_PROBE=1 node --test --test-name-pattern='disposable Headroom' extensions/codex/codex.test.mjs
+```
+
+- **Receiver:** The disposable LaunchAgent probe matches the accepted TCP socket's reverse address and port pair to the approved PID with `lsof`, rechecks the controller generation, then writes synthetic headers on that same socket. It rejected stale generations after restart. A replacement listener got zero bytes even with a cached positive inspection. This is a test-only experiment, not permission to pass a verified URL to a separate fetch.
+- **Cancellation:** The second probe substitutes a sandboxed child and local TLS upstream after Pi's direct-route checks. After a 429, cancellation and confirmed switch, the upstream saw Work → Personal → Work. Only Headroom retried. The retry preserved Work's credentials, body and destination. Its delayed tool call did not start Pi work or change the session. Interrupted streams failed without route fallback.
+- **Recovery gap:** On a 1,200-line inventory log, the upstream tool output shrank from 106,878 to 718 UTF-8 bytes and retained the error. Tool declarations changed separately from 1,343 to 1,342 bytes. Neither measurement is a token or billing claim. The marker retrieved the exact log from the local CCR store, but the upstream had no `headroom_retrieve` tool. A synthetic SSE call using the real marker reached Pi unresolved instead of producing an upstream continuation. A passing probe records this blocker; it does not certify rollout.
+
 ### Migration, recovery and removal
 
 - **Occupied port:** Pi no longer adopts listeners. Identify the owner with `lsof -nP -iTCP:8787 -sTCP:LISTEN`. Retire a legacy Pi proxy through its original owner, choose another free port or explicitly select a trusted external proxy. Do not kill unknown processes or delete another job's files.
