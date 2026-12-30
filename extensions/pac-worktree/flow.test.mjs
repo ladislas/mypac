@@ -160,7 +160,7 @@ for (const input of ["scratch", "scratch headroom-benchmark"]) {
 		assert.match(switches(h)[0].at(-1), /ladislas\/feature\/scratch-(headroom-benchmark|[a-f0-9-]{12})/);
 		assert.equal(switches(h)[0][switches(h)[0].indexOf("--base") + 1], "refs/remotes/origin/trunk");
 		assert.ok(h.calls.some(([cmd, args]) => cmd === "git" && args[0] === "fetch" && args.at(-1) === "refs/heads/trunk:refs/remotes/origin/trunk"));
-		assert.doesNotMatch(launch(h) ?? h.notices.at(-1).text, /PAC_WORKTREE/);
+		assert.doesNotMatch(launch(h) ?? h.notices.at(-1).text, /PAC_WORKTREE_\w+=/);
 	});
 }
 
@@ -281,7 +281,7 @@ function isolatedWorkspace(t) {
 }
 
 function submissionId(command) {
-	assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT=|PAC_WORKTREE_DRAFT|--continue|--resume/);
+	assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT=|PAC_WORKTREE_DRAFT_ISSUE=|--continue|--resume/);
 	const match = /\bPAC_WORKTREE_SUBMIT_ID=([a-f0-9-]{36}) /.exec(command);
 	assert.ok(match, command);
 	return match[1];
@@ -443,7 +443,7 @@ test("one-go preserves quoted multiline context and starts new; ordinary launch 
 			assert.deepEqual(h.sent, [[`/pac-lwot "\n${pr}\nTwo  spaces; 'quoted' $HOME\n"`, { expandPromptTemplates: true }]]);
 		} else {
 			assert.match(command, /PAC_WORKTREE_DRAFT_ISSUE=.*\/pull\/551/);
-			assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT/);
+			assert.doesNotMatch(command, /PAC_WORKTREE_SUBMIT(?:_ID)?=/);
 		}
 	}
 });

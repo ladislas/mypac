@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildLaunchCommand, launchPi } from "./launcher.ts";
+import { buildLaunchCommand } from "./launcher.ts";
 import { parseHandoff } from "./sessions.ts";
 import { createSubmission } from "./submission.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
@@ -21,8 +21,32 @@ const posixQuote = (value) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const gui = process.env.PAC_WORKTREE_TEST_ITERM === "1";
 const windows = () => execFileSync("/usr/bin/osascript", ["-e", 'tell application "iTerm2" to get id of every window'], { encoding: "utf8" }).trim().split(/,\s*/).sort();
 
+// Test input goes only to the session created with the disposable profile.
+const guiFixture = `on run argv
+  set launchCommand to item 1 of argv
+  set interruptDraft to (item 2 of argv is "draft")
+  tell application "iTerm2"
+    set fixtureWindow to (create window with profile "pac-worktree-fixture" command launchCommand)
+    set fixture to current session of fixtureWindow
+    repeat 100 times
+      delay 0.1
+      set screenText to contents of fixture
+      if interruptDraft and screenText contains "/pac-lwot" then
+        tell fixture to write text (ASCII character 3) newline no
+        delay 0.1
+        tell fixture to write text (ASCII character 3) newline no
+        set interruptDraft to false
+      else if screenText contains "fixture-ready>" then
+        tell fixture to write text "check_worktree; exit"
+        return
+      end if
+    end repeat
+    error "No interactive zsh prompt after Pi"
+  end tell
+end run`;
+
 for (const tui of ["regular", "fullscreen"]) {
-	test(`pinned Pi (${tui}): launch, show progress, and restore transcript results`, { skip: process.platform !== "darwin" }, async () => {
+	test(`pinned Pi (${tui}): return to zsh after shutdown or Ctrl+C, show progress, and restore results`, { skip: process.platform !== "darwin" }, async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "pac-worktree-runtime-")));
 		const previous = process.env.TMPDIR;
 		process.env.TMPDIR = root;
@@ -93,29 +117,45 @@ export default (pi) => {
   pi.on("session_start", (event, ctx) => {
     log({ cwd: ctx.cwd, editor: ctx.ui.getEditorText(), history: ctx.sessionManager.getBranch().filter((entry) => entry.type === "message" && entry.message.role === "user").length });
     if (process.env.PAC_WORKTREE_UI_PROBE === "restore") log({ results: results(ctx) });
-    if (!exercise) setTimeout(() => ctx.shutdown(), 450);
+    if (!exercise && !ctx.ui.getEditorText()) setTimeout(() => ctx.shutdown(), 450);
   });
 };`);
 			const args = [process.execPath, cli, "--offline", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-approve", "--no-tools", "--model", "workspace-fixture/local", "--tui-mode", tui, "--agent-dir", agent, "--prompt-template", actualTemplate];
 			const wrapper = join(root, "pi");
 			writeFileSync(wrapper, `#!/bin/sh\nset -- --extension ${posixQuote(probe)} "$@"\nif [ "$PAC_WORKTREE_UI_PROBE" != exercise ]; then set -- --extension ${posixQuote(extension)} "$@"; fi\nexec ${args.map(posixQuote).join(" ")} "$@"\n`);
 			chmodSync(wrapper, 0o755);
-			writeFileSync(join(root, ".zshrc"), 'export PATH="$ZDOTDIR:$PATH"\n');
+			const shellOutput = join(root, "shell-cwd");
+			writeFileSync(join(root, ".zshrc"), `export PATH="$ZDOTDIR:$PATH"
+PROMPT='fixture-ready> '
+check_worktree() {
+  [[ -o interactive ]] || return 1
+  env | grep -Eq '^PAC_WORKTREE_(DRAFT_ISSUE|SUBMIT|SUBMIT_ID)=' && return 1
+  stty -a | grep -Eq '(^|[[:space:]])echo[[:space:];]' && pwd -P > "$ZDOTDIR/shell-cwd"
+}
+`);
 			const tty = join(root, "tty.exp");
 			writeFileSync(tty, `set timeout 5
-spawn -noecho /bin/sh -c [lindex $argv 0]
-if {[lindex $argv 1] eq "resume"} {
+proc wait_for {text} {
   expect {
-    -exact "Resume Session (Curren" {}
-    timeout {exit 124}
-    eof {exit 1}
-  }
-  expect {
-    -exact "workspace-chooser-fixture" {exec kill -TERM [exp_pid]; close; wait; exit 0}
+    -exact $text {}
     timeout {exit 124}
     eof {exit 1}
   }
 }
+spawn -noecho /bin/sh -c [lindex $argv 0]
+if {[lindex $argv 1] eq "resume"} {
+  wait_for "Resume Session (Curren"
+  wait_for "workspace-chooser-fixture"
+  send -- "\\033"
+} elseif {[lindex $argv 1] eq "draft"} {
+  wait_for "/pac-lwot"
+  send -- "\\003"
+  after 100
+  send -- "\\003"
+}
+wait_for "fixture-ready> "
+send -- "check_worktree; exit\\r"
+wait_for "check_worktree; exit"
 expect {
   eof {exit [lindex [wait] 3]}
   timeout {exit 124}
@@ -123,28 +163,27 @@ expect {
 `);
 			async function run(options, probeMode = "") {
 				writeFileSync(output, "");
+				writeFileSync(shellOutput, "");
 				const readEvents = () => readFileSync(output, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+				const command = buildLaunchCommand(cwd, options);
+				const mode = options.draft ? "draft" : options.mode;
 				if (gui) {
 					const original = windows();
-					const result = await launchPi({ exec: async (cmd, argv) => {
-						argv[argv.length - 1] = `env ZDOTDIR=${posixQuote(root)} TMPDIR=${posixQuote(root)} PI_CODING_AGENT_SESSION_DIR= PAC_WORKTREE_UI_PROBE=${probeMode || "''"} ${argv.at(-1)}`;
-						const child = spawnSync(cmd, argv, { encoding: "utf8", timeout: 5000 });
-						assert.ifError(child.error);
-						return { code: child.status, stdout: child.stdout, stderr: child.stderr };
-					} }, cwd, options);
-					assert.equal(result.ok, true, result.error);
+					const isolated = `env ZDOTDIR=${posixQuote(root)} TMPDIR=${posixQuote(root)} PI_CODING_AGENT_SESSION_DIR= PAC_WORKTREE_UI_PROBE=${probeMode || "''"} ${command}`;
+					execFileSync("/usr/bin/osascript", ["-e", guiFixture, "--", isolated, mode], { timeout: 15000 });
 					for (let i = 0; i < 80; i++) {
 						await delay(100);
-						const events = readEvents();
-						if (events.some((event) => event.cwd) && windows().join() === original.join()) return events;
+						if (readFileSync(shellOutput, "utf8") === `${cwd}\n` && windows().join() === original.join()) return readEvents();
 					}
-					assert.fail("The iTerm fixture did not run and close while preserving the original windows.");
+					assert.fail("Expected the worktree command and explicit shell exit, preserving the original windows.");
 				}
-				const result = spawnSync("/usr/bin/expect", [tty, buildLaunchCommand(cwd, options), options.mode], {
-					cwd: root, env: { ...process.env, ZDOTDIR: root, TERM: "xterm-256color", PI_CODING_AGENT_SESSION_DIR: "", PAC_WORKTREE_UI_PROBE: probeMode },
+				const result = spawnSync("/usr/bin/expect", [tty, command, mode], {
+					cwd: root, env: { ...process.env, ZDOTDIR: root, TERM: "xterm-256color", PI_CODING_AGENT_SESSION_DIR: "", PAC_WORKTREE_UI_PROBE: probeMode,
+						PAC_WORKTREE_SUBMIT_ID: "stale", PAC_WORKTREE_DRAFT_ISSUE: "stale", PAC_WORKTREE_SUBMIT: "stale" },
 					stdio: ["ignore", "pipe", "pipe"], timeout: 8000, encoding: "utf8",
 				});
 				assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}${result.stderr}`);
+				assert.equal(readFileSync(shellOutput, "utf8"), `${cwd}\n`);
 				if (options.mode === "resume") return [];
 				const events = readEvents();
 				assert.ok(events.some((event) => event.cwd), result.stdout + result.stderr);

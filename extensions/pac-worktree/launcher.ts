@@ -14,13 +14,22 @@ export type Launch = { mode: SessionMode; draft?: string; submit?: { id: string;
 
 // The sentinel preserves trailing newlines through command substitution. Dynamic
 // arguments are never part of the shell script; encoding keeps recovery one line.
-const shellScript = 'decode() { printf %s "$1" | base64 -d && printf .; }; dir=$(decode "$1") && cd -- "${dir%.}" || exit; if [ "$2" != - ]; then ext=$(decode "$2") || exit; shift 2; exec "$@" --extension "${ext%.}"; fi; shift 2; exec "$@"';
+const setup = [
+	'decode() { printf %s "$1" | base64 -d && printf .; }',
+	'dir=$(decode "$1") && cd -- "${dir%.}" || exit',
+	'if [ "$2" != - ]; then ext=$(decode "$2") || exit; set -- "$@" --extension "${ext%.}"; fi',
+	'shift 2',
+	'unset PAC_WORKTREE_DRAFT_ISSUE PAC_WORKTREE_SUBMIT_ID PAC_WORKTREE_SUBMIT',
+].join("; ");
+// Only the automatic window needs a prompt. Keep handoff values scoped to Pi's env.
+const automatic = 'command "$@" || :; exec /bin/zsh -i';
 const encode = (value: string) => Buffer.from(value).toString("base64");
 
 export function buildLaunchCommand(path: string, launch: Launch, manual = false): string {
 	const submit = launch.mode === "new" ? launch.submit : undefined;
 	const draft = launch.mode === "new" && !submit ? launch.draft : undefined;
-	const args = [shellScript, "pac-worktree", encode(path), submit ? encode(submit.extension) : "-"];
+	const script = `${setup}; ${manual ? 'exec "$@"' : automatic}`;
+	const args = [script, "pac-worktree", encode(path), submit ? encode(submit.extension) : "-"];
 	if (submit) args.push("env", `PAC_WORKTREE_SUBMIT_ID=${submit.id}`);
 	else if (draft) args.push("env", `PAC_WORKTREE_DRAFT_ISSUE=${draft}`);
 	args.push("pi");
