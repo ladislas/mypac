@@ -170,10 +170,13 @@ export function renderFooterLines(data: FooterRenderData, width: number, theme: 
 	const budgetLine = [statusWithPercent, contextSegment].filter((segment): segment is string => Boolean(segment)).join(theme.fg("dim", " · "));
 	const usageParts = buildFooterUsageParts(data.providerUsage, headroomSegment, theme, data.thinkingLevel);
 
-	const wideLines = renderWideLines({ location, sessionMeta, modelLine, budgetLine, usageParts }, safeWidth, theme);
-	if (wideLines) return wideLines;
+	const parts = { location, sessionMeta, modelLine, budgetLine, usageParts };
+	const lines = renderWideLines(parts, safeWidth, theme) ?? renderNarrowLines(parts, safeWidth, theme);
+	return lines.map((line) => truncateFooter(line, safeWidth, theme));
+}
 
-	return renderNarrowLines({ location, sessionMeta, modelLine, budgetLine, usageParts }, safeWidth, theme);
+function truncateFooter(text: string, width: number, theme: any): string {
+	return truncateToWidth(text, width, theme.fg("dim", "…"));
 }
 
 function buildModelSegments(data: FooterRenderData, theme: any): string[] {
@@ -223,7 +226,7 @@ interface RenderParts {
 
 function renderWideLines(parts: RenderParts, width: number, theme: any): string[] | null {
 	const lines: string[] = [];
-	const first = joinFirstLine(theme.fg("dim", parts.location), theme.fg("dim", parts.sessionMeta), width);
+	const first = joinFirstLine(theme.fg("dim", parts.location), theme.fg("dim", parts.sessionMeta), width, theme);
 	if (!first) return null;
 	if (parts.location) lines.push(first);
 
@@ -235,14 +238,14 @@ function renderWideLines(parts: RenderParts, width: number, theme: any): string[
 		lines.push(renderUsageLine(parts.usageParts, width, theme));
 	}
 
-	return lines.map((line) => truncateToWidth(line, width));
+	return lines;
 }
 
 function renderNarrowLines(parts: RenderParts, width: number, theme: any): string[] {
 	const lines: string[] = [];
-	if (parts.location) lines.push(truncateToWidth(theme.fg("dim", parts.location), width));
-	if (parts.sessionMeta) lines.push(truncateToWidth(theme.fg("dim", parts.sessionMeta), width));
-	lines.push(truncateToWidth([parts.budgetLine, parts.modelLine].filter(Boolean).join(theme.fg("dim", " · ")), width));
+	if (parts.location) lines.push(theme.fg("dim", parts.location));
+	if (parts.sessionMeta) lines.push(theme.fg("dim", parts.sessionMeta));
+	lines.push([parts.budgetLine, parts.modelLine].filter(Boolean).join(theme.fg("dim", " · ")));
 
 	if (parts.usageParts) {
 		lines.push(renderUsageLine(parts.usageParts, width, theme));
@@ -251,24 +254,21 @@ function renderNarrowLines(parts: RenderParts, width: number, theme: any): strin
 	return lines;
 }
 
-
-function joinFirstLine(left: string, right: string, width: number): string | null {
+function joinFirstLine(left: string, right: string, width: number, theme: any): string | null {
 	const minGap = 4;
 	const minLocationWidth = 4;
 	const rightWidth = visibleWidth(right);
 	if (!left || !right || visibleWidth(left) + minGap + rightWidth <= width) return joinColumns(left, right, width);
 	if (minLocationWidth + minGap + rightWidth > width) return null;
 
-	const truncatedLeft = truncateToWidth(left, width - minGap - rightWidth);
+	const truncatedLeft = truncateFooter(left, width - minGap - rightWidth, theme);
 	return truncatedLeft + " ".repeat(width - visibleWidth(truncatedLeft) - rightWidth) + right;
 }
 
 function joinColumns(left: string, right: string, width: number): string | null {
 	const leftWidth = visibleWidth(left);
 	const rightWidth = visibleWidth(right);
-	if (!left && !right) return "";
-	if (!right) return truncateToWidth(left, width);
-	if (!left) return truncateToWidth(right, width);
+	if (!left || !right) return left || right;
 	const minGap = 4;
 	if (leftWidth + minGap + rightWidth > width) return null;
 	return left + " ".repeat(width - leftWidth - rightWidth) + right;
@@ -284,12 +284,12 @@ function renderUsageBar(usedPercent: number, theme: any): string {
 
 function renderUsageLine(parts: { left: string; windows: string[]; right?: string }, width: number, theme: any): string {
 	const left = [parts.left, ...parts.windows].filter(Boolean).join(theme.fg("dim", " · "));
-	if (!parts.right) return truncateToWidth(left, width);
+	if (!parts.right) return left;
+	if (!left) return parts.right;
 	const leftWidth = visibleWidth(left);
 	const rightWidth = visibleWidth(parts.right);
 	const minGap = 3;
-	if (!left) return truncateToWidth(parts.right, width);
-	if (leftWidth + minGap + rightWidth > width) return truncateToWidth(`${left}${theme.fg("dim", " · ")}${parts.right}`, width);
+	if (leftWidth + minGap + rightWidth > width) return `${left}${theme.fg("dim", " · ")}${parts.right}`;
 	return left + " ".repeat(width - leftWidth - rightWidth) + parts.right;
 }
 

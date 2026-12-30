@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import {
 	formatLocationLine,
@@ -56,8 +57,11 @@ test("formatLocationLine separates cwd and branch without parentheses", () => {
 	);
 });
 
+const ansiTheme = {
+	fg: (color, text) => text ? `\x1b[${color === "dim" ? 90 : 32}m${text}\x1b[39m` : "",
+};
+
 test("long location is truncated to keep session metadata on the first line", () => {
-	const theme = { fg: (_color, text) => text };
 	const home = process.env.HOME || process.env.USERPROFILE;
 	assert.ok(home);
 
@@ -71,13 +75,13 @@ test("long location is truncated to keep session metadata on the first line", ()
 			usingSubscription: false,
 		},
 		80,
-		theme,
+		ansiTheme,
 	);
 
 	assert.equal(lines.length, 2);
 	assert.equal(visibleWidth(lines[0]), 80);
-	assert.match(lines[0], /01a05268 · llat #423$/);
-	assert.match(lines[0], /\.\.\./);
+	assert.match(stripVTControlCharacters(lines[0]), /…    01a05268 · llat #423$/);
+	assert.ok(lines[0].includes(ansiTheme.fg("dim", "…")));
 	assert.doesNotMatch(lines[0], /bootstrap_uv_ordering/);
 });
 
@@ -99,6 +103,54 @@ test("genuinely narrow footer keeps session metadata on its own line", () => {
 	assert.equal(lines.length, 3);
 	assert.doesNotMatch(lines[0], /01a05268/);
 	assert.equal(lines[1], "01a05268 · llat #423");
+});
+
+test("narrow footer dims every clipped row, including a cut inside the colored context bar", () => {
+	const lines = renderFooterLines(
+		{
+			cwd: "/tmp/project",
+			branch: "long-branch-name",
+			sessionName: "long session description",
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
+			usingSubscription: false,
+			contextUsage: { tokens: 50_000, contextWindow: 100_000 },
+			providerUsage: { provider: "Codex", windows: [{ label: "5h", usedPercent: 25 }] },
+			headroomState: { status: "working" },
+		},
+		22,
+		ansiTheme,
+	);
+
+	assert.equal(lines.length, 4);
+	for (const line of lines) {
+		assert.equal(visibleWidth(line), 22);
+		assert.match(stripVTControlCharacters(line), /^[^…]+…$/);
+		assert.ok(line.includes(ansiTheme.fg("dim", "…")));
+	}
+	assert.ok(lines[2].includes("\x1b[32m━━━━"));
+	assert.match(stripVTControlCharacters(lines[2]), /ctx ━━━━…$/);
+});
+
+test("wide provider and Headroom row clips only below the exact-fit width", () => {
+	const data = {
+		cwd: "/tmp/project",
+		sessionId: "abcd",
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
+		usingSubscription: false,
+		providerUsage: { provider: "Codex", windows: [] },
+		headroomState: { status: "bypassed" },
+	};
+	const clipped = renderFooterLines(data, 24, ansiTheme);
+	assert.equal(clipped.length, 3);
+	assert.equal(visibleWidth(clipped[2]), 24);
+	assert.equal(stripVTControlCharacters(clipped[2]), "Codex · Headroom bypass…");
+	assert.ok(clipped[2].includes(ansiTheme.fg("dim", "…")));
+
+	for (const width of [25, 26]) {
+		const line = renderFooterLines(data, width, ansiTheme).at(-1);
+		assert.equal(visibleWidth(line), width);
+		assert.equal(line, ansiTheme.fg("accent", "Codex") + " ".repeat(width - 22) + ansiTheme.fg("dim", "Headroom bypassed"));
+	}
 });
 
 test("usage budget color gets more urgent as remaining budget falls", () => {
