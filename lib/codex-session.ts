@@ -5,7 +5,7 @@ import type { Identity } from "./codex-accounts.ts";
 import { openConversation, type Transition } from "./codex-conversation.ts";
 import { createCodexGuard, type GuardDependencies } from "./codex-guard.ts";
 
-export type SessionOptions = Pick<GuardDependencies, "fetch" | "other"> & {
+export type SessionOptions = Pick<GuardDependencies, "fetch" | "other" | "additionalIdle"> & {
 	session: GuardDependencies["session"] & { sessionManager: SessionManager };
 	cwd(): string;
 };
@@ -98,7 +98,7 @@ export function openCodexSession(options: SessionOptions, accounts: Accounts) {
 		repository(admitting) {
 			const policy = policyForSession();
 			if (admitting && conversation.current?.repositoryRevision !== policy.repositoryRevision) {
-				throw new Error("Repository default changed; confirm the Codex account before submitting work");
+				throw new Error("Repository default changed; confirm the Codex account with /codex select before resubmitting work");
 			}
 			return policy.source === "repository" ? `${policy.repository}:${policy.repositoryRevision}` : null;
 		},
@@ -131,10 +131,38 @@ export function openCodexSession(options: SessionOptions, accounts: Accounts) {
 		});
 	}
 
+	// Quota is not model work. A switch may finish while this read is in flight.
+	// Keep credentials private and discard the result on any selection change.
+	async function usage() {
+		const selected = guard.verified();
+		if (!selected) return;
+		const credential = accounts.resolve(selected.slot);
+		if (credential?.accountId !== selected.accountId) return;
+		const response = await options.fetch("https://chatgpt.com/backend-api/wham/usage", {
+			headers: { Authorization: `Bearer ${credential.apiKey}`, "ChatGPT-Account-Id": selected.accountId, "User-Agent": "pi-agent" },
+			redirect: "error", signal: AbortSignal.timeout(5000),
+		});
+		if (!response.ok) return;
+		const data = await response.json();
+		if (selected === guard.verified() && (data.account_id === undefined || data.account_id === selected.accountId)) {
+			return { rate_limit: data.rate_limit };
+		}
+	}
+
 	return {
-		...guard, history: conversation.history,
+		...guard, usage,
+		async manage(operation: () => Promise<void>) {
+			await select(async () => { await operation(); return undefined; });
+		},
+		history: conversation.history,
 		activate: (ui?: UI) => activate(ui),
 		switchTo: (slot: string, ui: UI) => activate(ui, slot),
+		retire() {
+			// A lifecycle event can race a dialog or detached completion. Revoke
+			// new admissions immediately, including callbacks held by the old UI.
+			conversation.close();
+			closed = true;
+		},
 		close() {
 			if (closed) return;
 			clear();

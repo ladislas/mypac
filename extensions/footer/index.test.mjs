@@ -24,7 +24,7 @@ function createEventBus() {
 	};
 }
 
-function createHarness(mode = "tui", sessionManager, provider = "openai") {
+function createHarness(mode = "tui", sessionManager, provider = "openai", managed) {
 	const events = new Map();
 	let footerFactory;
 	let footerCalls = 0;
@@ -39,7 +39,7 @@ function createHarness(mode = "tui", sessionManager, provider = "openai") {
 		mode,
 		hasUI: mode === "tui" || mode === "rpc",
 		model: { provider, id: "test-model", reasoning: true },
-		modelRegistry: { isUsingOAuth: () => false },
+		modelRegistry: { isUsingOAuth: () => false, getRegisteredNativeProvider: () => managed },
 		getContextUsage: () => undefined,
 		sessionManager: sessionManager ?? {
 			getCwd: () => "/repo",
@@ -229,4 +229,32 @@ test("footer never starts quota requests in RPC or print mode", async (t) => {
 	}
 	t.mock.timers.tick(5 * 60_000);
 	assert.equal(requests.length, 0);
+});
+
+test("managed Codex never consults ambient auth or shows stale quota during selection", async t => {
+	const requests = await mockQuotaRequests(t);
+	const late = Promise.withResolvers();
+	let state = { label: "Work", usage: () => late.promise };
+	const harness = createHarness("tui", undefined, "openai-codex", { mypacCodexState: () => state });
+	t.after(() => harness.footer.dispose());
+	const render = () => harness.footer.render(150).join("\n");
+	const update = next => {
+		state = next;
+		harness.eventBus.emit("mypac:codex-changed");
+	};
+	assert.match(render(), /Codex: Work/);
+	assert.match(render(), /\(sub\)/);
+	update({ label: "pending" });
+	assert.match(render(), /Codex: pending/);
+	const data = used_percent => ({ rate_limit: { primary_window: { used_percent } } });
+	update({ label: "Home (override)", usage: async () => data(37) });
+	await setImmediate();
+	late.resolve(data(12));
+	await setImmediate();
+	assert.match(render(), /Codex: Home \(override\).*63%/);
+	assert.doesNotMatch(render(), /Work|88%/);
+	update({ label: "blocked" });
+	assert.match(render(), /Codex: blocked/);
+	assert.doesNotMatch(render(), /63%|\(sub\)/);
+	assert.deepEqual(requests, []);
 });

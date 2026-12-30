@@ -16,6 +16,15 @@ export type Transition = Identity & {
 type Journal = { history: Transition[]; markers: string[]; pending?: boolean };
 const marker = "mypac.codex-selection";
 
+export class ConversationInUse extends Error {
+	readonly fork: () => SessionManager;
+
+	constructor(fork: () => SessionManager) {
+		super("Conversation already has a writer. Fork explicitly to continue in a separate session.");
+		this.fork = fork;
+	}
+}
+
 // A transaction in a separate empty database gives each conversation its own
 // process-safe lock. SQLite releases it on crash; no PID or timeout takeover.
 function claim(root: string, manager: SessionManager) {
@@ -31,9 +40,7 @@ function claim(root: string, manager: SessionManager) {
 		if ((error as { errcode?: number }).errcode !== 5) throw error;
 		const cwd = manager.getCwd();
 		const dir = manager.getSessionDir();
-		throw Object.assign(new Error("Conversation already has a writer. Fork explicitly to continue in a separate session."), {
-			fork: () => SessionManager.forkFrom(file, cwd, dir),
-		});
+		throw new ConversationInUse(() => SessionManager.forkFrom(file, cwd, dir));
 	}
 }
 
@@ -73,6 +80,10 @@ function readJournal(value: unknown): Journal {
 	}
 	return journal;
 }
+
+// No journal, parent or managed markers. Ordinary unbound providers may
+// continue this transcript, but never silently assign it to a Codex account.
+export class UnmanagedTranscript extends Error {}
 
 function requireLineage(valid: unknown): asserts valid {
 	if (!valid) throw new Error("Unknown or conflicting Codex session lineage; reopen the original or start a new session");
@@ -114,8 +125,8 @@ export function openConversation(root: string, db: DatabaseSync, manager: Sessio
 		requireLineage(!closed && manager.getSessionId() === id && manager.getSessionFile() === file
 			&& manager.getHeader()?.parentSession === parent && isDeepStrictEqual(markers(entries), journal.markers));
 		validateTranscript(entries);
-		if (!journal.history.length) {
-			requireLineage(entries.every(e => ["model_change", "thinking_level_change", "session_info", "custom"].includes(e.type)));
+		if (!journal.history.length && !entries.every(e => ["model_change", "thinking_level_change", "session_info", "custom"].includes(e.type))) {
+			throw new UnmanagedTranscript("Unknown Codex session lineage; start a new session for managed Codex");
 		}
 	}
 

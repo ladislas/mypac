@@ -10,11 +10,13 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Added
 
-- Add idle-only Codex account switching to the opt-in library. Saved conversations have one writer, retain account history across forks, and pause for confirmation on override resume or repository default changes. Missing saved transcripts block dispatch. Live Pi sessions are unchanged. ([#611](https://github.com/ladislas/mypac/issues/611))
+- Opt in with `MYPAC_MANAGED_CODEX=1` for `/codex` named login, defaults and session selection, verified footer quota and guarded direct SSE in Pi. Managed Codex bypasses Headroom and disables cache warming. ([#612](https://github.com/ladislas/mypac/issues/612))
 
-- Add private native Pi stores for named Codex accounts and atomic, identity-pinned defaults shared across linked worktrees. This opt-in library does not migrate logins or change live sessions. ([#610](https://github.com/ladislas/mypac/issues/610))
+- Add idle-only Codex account switching. Saved conversations have one writer, retain account history across forks, and pause for confirmation on override resume or repository default changes. Missing saved transcripts block dispatch. ([#611](https://github.com/ladislas/mypac/issues/611))
 
-- Add an opt-in Codex guard for synthetic account slots that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. Live sessions and Headroom routing are unchanged. ([#609](https://github.com/ladislas/mypac/issues/609))
+- Add private native Pi stores for named Codex accounts and atomic, identity-pinned defaults shared across linked worktrees. Existing logins are not imported. ([#610](https://github.com/ladislas/mypac/issues/610))
+
+- Add an opt-in Codex guard that reserves Pi work before prompt preparation and checks the destination and final identity headers on each direct SSE attempt. ([#609](https://github.com/ladislas/mypac/issues/609))
 
 - Add a macOS LaunchAgent controller and disposable probe for verifying shared Headroom endpoints. ([#606](https://github.com/ladislas/mypac/issues/606))
 
@@ -23,6 +25,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Open PRs, scratch worktrees, and existing Pi sessions from `/pac-worktree`; use `/pac-lwot-worktree` to submit the existing implementation workflow once in a fresh iTerm session. ([#583](https://github.com/ladislas/mypac/issues/583))
 
 ### Changed
+
+- Refuse evaluations of repositories bound to a named Codex account before cloning or copying auth. Isolated children do not inherit managed accounts or defaults. ([#612](https://github.com/ladislas/mypac/issues/612))
 
 - Choose existing checks, one-off probes or permanent regression tests in `pac-tdd` and `pac-diagnose` based on lasting risk. Keep red-green-refactor for new coverage.
 
@@ -52,6 +56,10 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Rename `pac-pi-skill` to `pac-writing-for-agents` for agent-facing instruction authoring, and `pac-pi-prompt` to `pac-writing-for-pi` for Pi slash-command mechanics. Preserve mypac skill contracts and policy ownership while adding targeted upstream writing guidance. ([#531](https://github.com/ladislas/mypac/issues/531))
 
 ### Fixed
+
+- Offer `/codex fork` in the blocked TUI when another writer owns the conversation. The copy gets its own writer and verifies inherited account consent independently. ([#612](https://github.com/ladislas/mypac/issues/612))
+
+- Refuse managed Codex account changes if Pi work arrives during confirmation or authentication, including messages queued for the next turn. ([#612](https://github.com/ladislas/mypac/issues/612))
 
 - Keep Headroom running across Pi exits with a shared macOS LaunchAgent. `/headroom stop` affects only this window; use `stop --shared` to disable the service or `wrap --external --port <port>` for an independent proxy. ([#608](https://github.com/ladislas/mypac/issues/608))
 

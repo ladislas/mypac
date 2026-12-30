@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { promisify } from "node:util";
+import { openCodexAccounts } from "../lib/codex-accounts.ts";
 import { RpcClient } from "@earendil-works/pi-coding-agent";
 import { PINNED_PI_VERSION, buildPiInvocation, collectRunSessionTelemetry, parseManifest, runEvaluation } from "./pac-eval.ts";
 
@@ -467,6 +468,7 @@ console.log("fake pi stdout", JSON.stringify({
   home: process.env.HOME,
   privateMode: statSync(join(process.env.HOME, "..")).mode & 0o077,
   agentDirectory: process.env.PI_CODING_AGENT_DIR,
+  managed: process.env.MYPAC_MANAGED_CODEX || existsSync(join(process.env.PI_CODING_AGENT_DIR, "codex-accounts")),
   copied: ["auth.json", "models.json", "models-store.json"].filter(file => existsSync(join(process.env.PI_CODING_AGENT_DIR, file))),
 }));
 console.error("fake pi stderr");
@@ -733,10 +735,24 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
     timeoutMs: 1000,
   }];
 
-  const { results } = await runEvaluation(manifest, {
+  const accounts = openCodexAccounts(agentDirectory);
+  const slot = accounts.createSlot("Work");
+  const claim = { "https://api.openai.com/auth": { chatgpt_account_id: "work" } };
+  const token = `synthetic.${Buffer.from(JSON.stringify(claim)).toString("base64url")}.test`;
+  await writeFile(join(agentDirectory, "codex-accounts", `${slot}.json`), JSON.stringify({
+    "openai-codex": { type: "oauth", accountId: "work", access: token, refresh: "synthetic", expires: Date.now() + 3600000 },
+  }), { mode: 0o600 });
+  await accounts.setDefault(null, accounts.identity(slot));
+  await accounts.setDefault(repository, accounts.identity(slot));
+  const dependencies = {
     piCommand: { command: process.execPath, leadingArgs: [fakePi] },
-    agentDirectory,
-  });
+    agentDirectory, environment: { MYPAC_MANAGED_CODEX: "1" },
+  };
+  await assert.rejects(runEvaluation(manifest, dependencies), /repository.*Codex/i);
+  await assert.rejects(access(manifest.outputDirectory), { code: "ENOENT" });
+  await accounts.setDefault(repository, null);
+  accounts.close();
+  const { results } = await runEvaluation(manifest, dependencies);
   const result = results[0];
 
   assert.equal(result.status, "passed");
@@ -765,6 +781,7 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
   const stdout = await readFile(join(manifest.outputDirectory, result.paths.stdout), "utf8");
   assert.match(stdout, /fake pi stdout/);
   assert.match(stdout, /"copied":\["auth.json"\]/);
+  assert.match(stdout, /"managed":false/);
   assert.doesNotMatch(stdout, new RegExp(`"home":"${process.env.HOME}"`));
   assert.match(await readFile(join(manifest.outputDirectory, result.paths.stderr), "utf8"), /fake pi stderr/);
   assert.equal(await readFile(join(manifest.outputDirectory, result.artifacts[0]), "utf8"), "artifact\n");

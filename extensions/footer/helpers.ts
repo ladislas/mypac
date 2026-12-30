@@ -294,7 +294,7 @@ function renderUsageLine(parts: { left: string; windows: string[]; right?: strin
 }
 
 function buildFooterUsageParts(usage: FooterProviderUsage | null | undefined, headroomSegment: string | null, theme: any, thinkingLevel?: string): { left: string; windows: string[]; right?: string } | null {
-	if (!usage?.windows.length) return headroomSegment ? { left: "", windows: [], right: headroomSegment } : null;
+	if (!usage) return headroomSegment ? { left: "", windows: [], right: headroomSegment } : null;
 	const parts = buildUsageParts(usage, theme, thinkingLevel);
 	if (headroomSegment) return { ...parts, right: headroomSegment };
 	return parts;
@@ -308,5 +308,5 @@ function buildUsageParts(usage: FooterProviderUsage, theme: any, thinkingLevel?:
 		const reset = window.resetsIn ? ` ${window.resetsIn}` : "";
 		windows.push(`${theme.fg("dim", window.label)} ${renderUsageBar(window.usedPercent, theme)} ${theme.fg("dim", pct + reset)}`);
 	}
-	return { left: theme.fg(getThinkingColor(thinkingLevel), usage.provider) + theme.fg("dim", " usage"), windows };
+	return { left: theme.fg(getThinkingColor(thinkingLevel), usage.provider) + (windows.length ? theme.fg("dim", " usage") : ""), windows };
 }
