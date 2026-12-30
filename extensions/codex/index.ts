@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { UnmanagedTranscript } from "../../lib/codex-conversation.ts";
+import { ConversationInUse, UnmanagedTranscript } from "../../lib/codex-conversation.ts";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
 import { additionalIdle, catalog, codex, installBoundary, recovery, type Accounts, type Gate } from "./boundary.ts";
 import { help, manage } from "./commands.ts";
@@ -12,6 +12,7 @@ export default function (pi: ExtensionAPI) {
 	let pending = true;
 	let retired = false;
 	let ordinaryOnly = false;
+	let conflict: ConversationInUse | undefined;
 	const provider = { ...catalog(() => gate.allowsOther()), mypacCodexState: state };
 	const gate: Gate = {
 		provider, interactive: false,
@@ -72,6 +73,12 @@ export default function (pi: ExtensionAPI) {
 			}
 			await activate(ctx);
 		} catch (error) {
+			if (error instanceof ConversationInUse) {
+				conflict = error;
+				gate.blocked = "Conversation already has a writer. Close the other writer and reopen this session, or run /codex fork in the TUI to work on a separate copy.";
+				if (ctx.mode === "tui") ctx.ui.notify(gate.blocked, "warning");
+				return;
+			}
 			ordinaryOnly = error instanceof UnmanagedTranscript && ctx.model?.provider !== codex;
 			gate.blocked = `${(error as Error).message}. ${recovery}`;
 			if (ordinaryOnly && accounts?.policyFor(cwd).source === "global") return;
@@ -84,7 +91,24 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("codex", {
 		description: help,
 		async handler(args, ctx) {
-			if (ctx.mode !== "tui" || pending || !accounts || !gate.handle) throw new Error(gate.blocked || recovery);
+			if (ctx.mode !== "tui" || pending || !accounts) throw new Error(gate.blocked || recovery);
+			if (conflict && args.trim() === "fork") {
+				pending = true;
+				try {
+					const confirmed = await ctx.ui.confirm("Fork this conversation?",
+						"Copy the saved transcript to a separate session. The original stays open in the other window.");
+					if (!confirmed || retired) return;
+					const file = conflict.fork().getSessionFile();
+					if (!file) throw new Error("Could not create a saved fork");
+					// Normal replacement acquires its own writer and checks inherited consent.
+					const result = await ctx.switchSession(file);
+					if (result.cancelled) ctx.ui.notify(`Switch cancelled. Resume the saved fork at ${file}`, "warning");
+				} finally {
+					pending = false;
+				}
+				return;
+			}
+			if (!gate.handle) throw new Error(gate.blocked || recovery);
 			const [action, ...rest] = args.trim().split(/\s+/);
 			const name = rest.join(" ");
 			pending = true;

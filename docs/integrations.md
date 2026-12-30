@@ -20,7 +20,8 @@ Use this only with Pi 1.12.0, mypac extensions enabled, and a Git checkout. Set 
 - Check the footer for the selected name, override, pending or blocked state and matching quota. A missing quota is not a reason to switch. In a bound repository select an `openai-codex` model; other provider routes are denied.
 - While idle, use `/codex select Personal` for this conversation only or `/codex default` to return. Review the disclosure before sharing existing context. Finish or clear queued work first. Neither a switch nor quota exhaustion replays a prompt.
 - On override resume, fork or reload, confirm again. Cancel leaves the saved choice intact and blocks work. After a repository default change, use `/codex select` to review the choices before resubmitting. A global default change does not move a live session.
-- For an expired login, try `/codex select` for native refresh. For a revoked login, sign in again to the **original identity**. `/codex logout NAME` signs out only that slot. A different identity does not inherit the previous identity's authorization. Restore missing original state or start a fresh session for unknown or legacy history. Close another writer or fork explicitly rather than deleting locks.
+- For an expired login, try `/codex select` for native refresh. For a revoked login, sign in again to the **original identity**. `/codex logout NAME` signs out only that slot. A different identity does not inherit the previous identity's authorization. Restore missing original state or start a fresh session for unknown or legacy history. Never delete writer locks.
+- If another window owns the conversation, close that writer and reopen the session, or run `/codex fork` in the blocked TUI. Confirm the copy, then review any inherited account override separately. Cancelling account consent leaves the fork blocked and the original unchanged. Print, JSON and RPC cannot create the fork for you.
 
 ### Coverage and limits
 

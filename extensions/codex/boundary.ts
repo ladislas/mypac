@@ -123,7 +123,7 @@ function protect(boundary: Boundary) {
 	session.prompt = (text, options) => {
 		// Only the registered management command can run without admission.
 		if (options?.expandPromptTemplates !== false && /^\/codex(?: |$)/.test(text) && session.extensionRunner.getCommand("codex")) {
-			if (!boundary.gate?.interactive) return Promise.reject(new Error(recovery));
+			if (!boundary.gate?.interactive) return Promise.reject(new Error(boundary.gate?.blocked || recovery));
 			return prompt(text, options);
 		}
 		return run(() => prompt(text, options));

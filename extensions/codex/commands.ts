@@ -24,7 +24,7 @@ function interaction(ui: ExtensionUIContext): AuthInteraction {
 	};
 }
 
-export const help = "/codex login NAME | logout NAME | list | repo NAME | global NAME | clear repo|global | select [NAME] | default";
+export const help = "/codex login NAME | logout NAME | list | repo NAME | global NAME | clear repo|global | select [NAME] | default | fork (writer conflict only)";
 
 export async function manage(accounts: Accounts, cwd: string, ui: ExtensionUIContext, action: string, name: string) {
 	const slots = accounts.slots();

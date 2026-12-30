@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { createAgentSessionServices, createAgentSessionFromServices, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, SessionManager } from "@earendil-works/pi-coding-agent";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
 
 async function fixture(t) {
@@ -44,21 +44,24 @@ async function fixture(t) {
 	});
 	await accounts.setDefault(cwd, work);
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
-	const services = await createAgentSessionServices({ cwd, agentDir: dir, resourceLoaderOptions: {
-		additionalExtensionPaths: [resolve("extensions/codex/index.ts")], noSkills: true, noPromptTemplates: true, noThemes: true,
-	} });
-	assert.deepEqual(services.resourceLoader.getExtensions().errors, []);
-	const runtime = services.modelRuntime;
-	const [model] = await runtime.getAvailable("openai-codex");
-	assert.ok(model, "configured Codex catalog");
-	const manager = SessionManager.create(cwd, join(dir, "sessions"));
-	const { session } = await createAgentSessionFromServices({ services, model, sessionManager: manager, noTools: true });
+	async function createRuntime({ sessionManager, sessionStartEvent }) {
+		const services = await createAgentSessionServices({ cwd, agentDir: dir, resourceLoaderOptions: {
+			additionalExtensionPaths: [resolve("extensions/codex/index.ts")], noSkills: true, noPromptTemplates: true, noThemes: true,
+		} });
+		assert.deepEqual(services.resourceLoader.getExtensions().errors, []);
+		const [model] = await services.modelRuntime.getAvailable("openai-codex");
+		assert.ok(model, "configured Codex catalog");
+		const result = await createAgentSessionFromServices({ services, model, sessionManager, sessionStartEvent, noTools: true });
+		return { ...result, services, diagnostics: services.diagnostics };
+	}
+	const { session } = await createRuntime({ sessionManager: SessionManager.create(cwd, join(dir, "sessions")) });
+	const { model, modelRuntime: runtime } = session;
 	t.after(async () => {
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
 		await runtime.dispose();
 	});
-	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, quota };
+	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, quota, createRuntime };
 }
 
 function offline(home) {
@@ -322,4 +325,78 @@ test("a next-turn message arriving during consent stays with the original accoun
 	await session.prompt("/codex select Personal");
 	await session.prompt("deliberate new work");
 	assert.deepEqual(attempts, [direct("Work"), direct("Personal")]);
+});
+
+async function competingWindow(t) {
+	const { session: owner, dir, cwd, createRuntime, attempts, accounts } = await fixture(t);
+	await owner.bindExtensions({ mode: "tui", uiContext: { select: async (_, choices) => choices[0], notify() {} } });
+	await owner.prompt("original");
+	await owner.prompt("/codex select Personal");
+	const file = owner.sessionFile;
+	const second = await createAgentSessionRuntime(createRuntime, {
+		cwd, agentDir: dir, sessionManager: SessionManager.open(file),
+	});
+	t.after(async () => {
+		await second.dispose();
+		await second.services.modelRuntime.dispose();
+	});
+	return { owner, second, file, attempts, accounts };
+}
+
+test("a competing TUI can explicitly fork, then independently cancel or confirm its account", async t => {
+	const { owner, second, file, attempts, accounts } = await competingWindow(t);
+	const original = readFileSync(file, "utf8");
+	const notices = [];
+	const disclosures = [];
+	const errors = [];
+	let fork = false;
+	const bind = session => session.bindExtensions({
+		mode: "tui",
+		uiContext: {
+			notify: message => notices.push(message),
+			confirm: async () => fork,
+			select: async (title, choices) => {
+				disclosures.push(title);
+				return choices.find(choice => choice.startsWith(disclosures.length === 1 ? "Cancel" : "Return"));
+			},
+		},
+		commandContextActions: { switchSession: second.switchSession.bind(second) },
+		onError: event => errors.push(event.error),
+	});
+	second.setRebindSession(bind);
+	await bind(second.session);
+	assert.match(notices[0], /already has a writer.*\/codex fork/i);
+	await assert.rejects(second.session.prompt("blocked"), /\/codex fork/);
+	await second.session.prompt("/codex fork");
+	assert.equal(second.session.sessionFile, file);
+	assert.deepEqual(disclosures, []);
+	fork = true;
+	await second.session.prompt("/codex fork");
+	assert.notEqual(second.session.sessionFile, file);
+	assert.equal(second.session.sessionManager.getHeader().parentSession, file);
+	assert.match(disclosures[0], /Current: Personal/);
+	await assert.rejects(second.session.prompt("still blocked"), /codex select/i);
+	assert.deepEqual(attempts, [direct("Work")]);
+	for (const session of [owner, second.session]) {
+		assert.throws(() => accounts.openSession({ session, cwd: () => session.sessionManager.getCwd(), fetch }), /already has a writer/);
+	}
+	await second.session.prompt("/codex select");
+	await second.session.prompt("fork only");
+	assert.equal(readFileSync(file, "utf8"), original);
+	assert.deepEqual(errors, []);
+	await owner.prompt("owner only");
+	assert.deepEqual(attempts, [direct("Work"), direct("Work"), direct("Personal")]);
+});
+
+test("noninteractive writer conflicts recommend closing the writer or forking in the TUI, not selection", async t => {
+	const { second, attempts } = await competingWindow(t);
+	await second.session.bindExtensions({ mode: "rpc" });
+	for (const text of ["blocked", "/codex fork"]) {
+		await assert.rejects(second.session.prompt(text), error => {
+			assert.match(error.message, /close.*writer.*\/codex fork/i);
+			assert.doesNotMatch(error.message, /codex select/i);
+			return true;
+		});
+	}
+	assert.deepEqual(attempts, [direct("Work")]);
 });

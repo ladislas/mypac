@@ -16,6 +16,15 @@ export type Transition = Identity & {
 type Journal = { history: Transition[]; markers: string[]; pending?: boolean };
 const marker = "mypac.codex-selection";
 
+export class ConversationInUse extends Error {
+	readonly fork: () => SessionManager;
+
+	constructor(fork: () => SessionManager) {
+		super("Conversation already has a writer. Fork explicitly to continue in a separate session.");
+		this.fork = fork;
+	}
+}
+
 // A transaction in a separate empty database gives each conversation its own
 // process-safe lock. SQLite releases it on crash; no PID or timeout takeover.
 function claim(root: string, manager: SessionManager) {
@@ -31,9 +40,7 @@ function claim(root: string, manager: SessionManager) {
 		if ((error as { errcode?: number }).errcode !== 5) throw error;
 		const cwd = manager.getCwd();
 		const dir = manager.getSessionDir();
-		throw Object.assign(new Error("Conversation already has a writer. Fork explicitly to continue in a separate session."), {
-			fork: () => SessionManager.forkFrom(file, cwd, dir),
-		});
+		throw new ConversationInUse(() => SessionManager.forkFrom(file, cwd, dir));
 	}
 }
 
