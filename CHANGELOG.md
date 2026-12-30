@@ -27,6 +27,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Mark clipped footer text with a single dimmed `…` instead of three bright dots. ([#623](https://github.com/ladislas/mypac/issues/623))
+
 - Refuse evaluations of repositories bound to a named Codex account before cloning or copying auth. Isolated children do not inherit managed accounts or defaults. ([#612](https://github.com/ladislas/mypac/issues/612))
 
 - Choose existing checks, one-off probes or permanent regression tests in `pac-tdd` and `pac-diagnose` based on lasting risk. Keep red-green-refactor for new coverage.
