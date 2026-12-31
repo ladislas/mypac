@@ -10,6 +10,7 @@ import {
   regenerateEvaluationReport,
   writeEvaluationOutputs,
 } from "../lib/pac-eval-results.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { assertEvaluationAllowed } from "../lib/codex-accounts.ts";
 import { parsePiSessionLines } from "../lib/pi-session-telemetry.ts";
 
@@ -652,12 +653,14 @@ function inside(path: string, parent: string): boolean {
 
 type OwnedManifest = EvalManifest & { outputDirectory: string };
 
+type ResolvedEvaluationDependencies = EvaluationDependencies & { agentDirectory: string };
+
 async function executeRun(
   manifest: OwnedManifest,
   matrixRun: MatrixRun,
   baseSha: string,
   packageSha: string | undefined,
-  dependencies: EvaluationDependencies,
+  dependencies: ResolvedEvaluationDependencies,
 ): Promise<RunResult> {
   const temporaryRoot = resolve(tmpdir());
   if (inside(await realpath(temporaryRoot), await realpath(manifest.outputDirectory))) {
@@ -686,7 +689,7 @@ async function executeIsolatedRun(
   matrixRun: MatrixRun,
   baseSha: string,
   packageSha: string | undefined,
-  dependencies: EvaluationDependencies,
+  dependencies: ResolvedEvaluationDependencies,
   privateDirectory: string,
   disposable: string[],
 ): Promise<RunResult> {
@@ -695,7 +698,7 @@ async function executeIsolatedRun(
   const runDirectory = join(manifest.outputDirectory, runRelative);
   const repositoryDirectory = join(runDirectory, "repository");
   const sessionDirectory = join(runDirectory, "session");
-  const sourceAgentDirectory = sourceAgentDir(dependencies);
+  const sourceAgentDirectory = dependencies.agentDirectory;
   assertEvaluationAllowed(sourceAgentDirectory, manifest.repository.path);
   const { homeDirectory, agentDirectory } = await prepareIsolatedUserState(privateDirectory, sourceAgentDirectory);
   const childEnvironment = safeChildEnvironment(homeDirectory, agentDirectory, dependencies.environment);
@@ -864,15 +867,12 @@ async function executeIsolatedRun(
   return result;
 }
 
-function sourceAgentDir(dependencies: EvaluationDependencies) {
-  return resolve(dependencies.agentDirectory ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"));
-}
-
 export async function runEvaluation(
   input: EvalManifest,
   dependencies: EvaluationDependencies = {},
 ) {
-  assertEvaluationAllowed(sourceAgentDir(dependencies), input.repository.path);
+  const source = { ...dependencies, agentDirectory: resolve(dependencies.agentDirectory ?? getAgentDir()) };
+  assertEvaluationAllowed(source.agentDirectory, input.repository.path);
   const destination = input.outputDirectory ?? defaultOutputRoot(input);
   if (inside(destination, input.repository.path) || inside(destination, process.cwd())) {
     throw new Error("Evaluation output directory must be outside the target repository and invoking checkout");
@@ -899,7 +899,7 @@ export async function runEvaluation(
   await writeFile(join(manifest.outputDirectory, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   const results: RunResult[] = [];
   for (const matrixRun of expandMatrix(manifest)) {
-    results.push(await executeRun(manifest, matrixRun, baseSha, packageShas.get(matrixRun.profile.id), dependencies));
+    results.push(await executeRun(manifest, matrixRun, baseSha, packageShas.get(matrixRun.profile.id), source));
   }
   await writeEvaluationOutputs(manifest.outputDirectory, buildCanonicalEvaluationResult(manifest, results));
   return { outputDirectory, results };

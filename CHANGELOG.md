@@ -62,6 +62,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Resolve evaluation profiles the same way Pi does so a literal `~` in `PI_CODING_AGENT_DIR` cannot bypass a repository’s named Codex account restriction. ([#631](https://github.com/ladislas/mypac/issues/631))
 - Ignore repository-local Git environment overrides during evaluations so disposable checkouts and evidence capture cannot reset the caller’s staged changes. ([#630](https://github.com/ladislas/mypac/issues/630))
 - Prevent duplicate `/pac-lwot-worktree` submissions across Pi processes. Automatic launch and manual recovery share one single-use ID that expires after five minutes. ([#624](https://github.com/ladislas/mypac/issues/624))
 
