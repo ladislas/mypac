@@ -62,6 +62,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Use `MYPAC_PACKAGE_ROOT` from shared guidance for hidden workflows and `/pac-llat`. Ask when package ownership is unclear instead of reading same-named project files. ([#634](https://github.com/ladislas/mypac/issues/634))
 - Stop managed `/pac-lwot-worktree` launches before auto-send unless the new session has an active Codex guard using the original policy store. ([#633](https://github.com/ladislas/mypac/issues/633))
 - Reject missing evaluation resources and mismatched workflow templates before launch. A successful child exit without an assistant turn no longer passes. ([#632](https://github.com/ladislas/mypac/issues/632))
 - Resolve evaluation profiles the same way Pi does so a literal `~` in `PI_CODING_AGENT_DIR` cannot bypass a repository’s named Codex account restriction. ([#631](https://github.com/ladislas/mypac/issues/631))
