@@ -1,7 +1,7 @@
 /**
  * UV Extension - Redirects Python tooling to uv equivalents
  *
- * This extension wraps the bash tool to prepend uv's intercepted-commands to PATH,
+ * This extension uses tool_call to prepend uv's intercepted-commands to PATH,
  * which contains shim scripts that intercept common Python tooling commands
  * and redirect agents to use uv instead.
  *
@@ -21,7 +21,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createBashTool, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { getBlockedCommandMessage } from "./helpers.ts";
@@ -29,19 +29,13 @@ import { getBlockedCommandMessage } from "./helpers.ts";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const interceptedCommandsPath = join(__dirname, "intercepted-commands");
 
-export default function (pi: ExtensionAPI) {
-  const cwd = process.cwd();
-  const operations = createLocalBashOperations();
-  const bashTool = createBashTool(cwd, {
-    commandPrefix: `export PATH="${interceptedCommandsPath}:$PATH"`,
-    operations: {
-      async exec(command, cwd, options) {
-        const blockedMessage = await getBlockedCommandMessage(command);
-        if (blockedMessage) throw new Error(blockedMessage);
-        return operations.exec(command, cwd, options);
-      },
-    },
-  });
+export default function uvExtension(pi: ExtensionAPI) {
+  pi.on("tool_call", async (event) => {
+    if (!isToolCallEventType("bash", event)) return;
+    const message = await getBlockedCommandMessage(event.input.command);
+    if (message) return { block: true, reason: message };
 
-  pi.registerTool(bashTool);
+    const path = interceptedCommandsPath.replaceAll("'", "'\\''");
+    event.input.command = `export PATH='${path}':"$PATH"\n${event.input.command}`;
+  });
 }

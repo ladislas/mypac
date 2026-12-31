@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getBlockedCommandMessage } from "./helpers.ts";
+import { runToolCall } from "@earendil-works/pi-agent-core";
+import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import uvExtension from "./index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +34,52 @@ function pathWithoutUvOrMise() {
 	return pathWithoutCommands("uv", "mise");
 }
 
+async function sessionBash(t) {
+	const cwd = mkdtempSync(join(tmpdir(), "uv bash-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const shellPath = join(cwd, "custom shell");
+	writeFileSync(shellPath, '#!/bin/sh\nexport CUSTOM_SHELL=yes\nexec /bin/bash "$@"\n', { mode: 0o755 });
+	const settingsManager = SettingsManager.inMemory({
+		shellPath,
+		shellCommandPrefix: 'export PREFIX="$CUSTOM_SHELL" PATH="/usr/bin:/bin"',
+	});
+	const resourceLoader = new DefaultResourceLoader({
+		cwd, agentDir: cwd, settingsManager, extensionFactories: [uvExtension],
+		noExtensions: true, noSkills: true, noThemes: true, noPromptTemplates: true,
+	});
+	await resourceLoader.reload();
+	const { session } = await createAgentSession({
+		cwd, agentDir: cwd, settingsManager, resourceLoader,
+		sessionManager: SessionManager.inMemory(cwd), tools: ["bash"],
+	});
+	t.after(() => session.dispose());
+	const { agent } = session;
+	return async (args, signal) => {
+		const call = { type: "toolCall", id: "uv-test", name: "bash", arguments: args };
+		const { result, isError } = await runToolCall(call, {
+			tools: agent.state.tools, beforeToolCall: agent.beforeToolCall, signal,
+			assistantMessage: { role: "assistant", content: [call] }, context: { messages: [] },
+		});
+		if (isError) throw new Error(result.content[0].text);
+		return result;
+	};
+}
+
+test("Pi applies custom shell and prefix before uv shims in the session cwd", async (t) => {
+	const bash = await sessionBash(t);
+	await assert.rejects(bash({ command: "bash -c 'pip --version'" }), /pip is disabled/);
+	const result = await bash({ command: `printf '%s\\n' "$CUSTOM_SHELL" "$PREFIX"; test -f 'custom shell' || exit 1
+command -v python
+bash -c 'command -v pip'` });
+	assert.equal(result.content[0].text, `yes\nyes\n${interceptedCommandsPath}/python\n${interceptedCommandsPath}/pip\n`);
+});
+
+test("Pi Bash retains timeout and cancellation", async (t) => {
+	const bash = await sessionBash(t);
+	await assert.rejects(bash({ command: "sleep 5", timeout: 0.1 }), /timed out/);
+	await assert.rejects(bash({ command: "sleep 5" }, AbortSignal.timeout(100)), /aborted/);
+});
+
 // --- Allowed commands ---
 
 test("allows plain uv commands", async () => {
@@ -57,9 +105,8 @@ test("allows Python examples in heredoc data and quoted arguments", async () => 
 		assert.equal(await getBlockedCommandMessage(command), null, command);
 	}
 });
-test("Bash interception executes shell data without treating it as commands", async () => {
-	let bash;
-	uvExtension({ registerTool(tool) { bash = tool; } });
+test("Bash interception executes shell data without treating it as commands", async (t) => {
+	const bash = await sessionBash(t);
 	for (const command of [
 		"cat <<'EOF'\npip install requests\npython -m venv .venv\nEOF",
 		"cat <<EOF\npip install requests\npython -m py_compile example.py\nEOF",
@@ -68,7 +115,7 @@ test("Bash interception executes shell data without treating it as commands", as
 		'echo "example; pip install requests | python -m venv .venv"',
 		"# pip install requests\nprintf '%s' 'ordinary text'",
 	]) {
-		const result = await bash.execute("data", { command }).catch((error) => {
+		const result = await bash({ command }).catch((error) => {
 			throw new Error(`${JSON.stringify(command)}: ${error.message}`);
 		});
 		assert.equal(result.isError, undefined, JSON.stringify(result));
@@ -76,9 +123,8 @@ test("Bash interception executes shell data without treating it as commands", as
 	}
 });
 
-test("valid Bash with multiple heredocs executes literal data through the wrapped tool", async () => {
-	let bash;
-	uvExtension({ registerTool(tool) { bash = tool; } });
+test("valid Bash with multiple heredocs executes literal data through the native tool", async (t) => {
+	const bash = await sessionBash(t);
 	for (const command of [
 		"cat <<'ONE' <<'TWO'\npip install foo\nONE\npython -m pip\nTWO",
 		"cat <<ONE <<TWO\npython -m venv .venv\nONE\npython -m pip\nTWO",
@@ -86,15 +132,14 @@ test("valid Bash with multiple heredocs executes literal data through the wrappe
 	]) {
 		const syntax = spawnSync("bash", ["-n"], { input: command, encoding: "utf8" });
 		assert.equal(syntax.status, 0, syntax.stderr);
-		const result = await bash.execute("multiple-heredocs", { command });
+		const result = await bash({ command });
 		assert.equal(result.isError, undefined, JSON.stringify(result));
 		assert.equal(result.content[0].text, "python -m pip\n");
 	}
 });
 
-test("Bash interception rejects real command nodes and explicit paths with guidance", async () => {
-	let bash;
-	uvExtension({ registerTool(tool) { bash = tool; } });
+test("Bash interception rejects real command nodes and explicit paths with guidance", async (t) => {
+	const bash = await sessionBash(t);
 	for (const [command, guidance] of [
 		["pip install requests", "pip is disabled"],
 		["echo start\npip3 install requests", "pip3 is disabled"],
@@ -111,7 +156,7 @@ test("Bash interception rejects real command nodes and explicit paths with guida
 		["cat <<'ONE' <<'TWO' | .venv/bin/pip install requests\npython -m pip\nONE\npip install data\nTWO", "pip is disabled"],
 		["cat <<ONE <<TWO\npip install data\nONE\n$(.venv/bin/python -m venv .venv)\nTWO", "uv venv"],
 	]) {
-		await assert.rejects(bash.execute("blocked", { command }), (error) => {
+		await assert.rejects(bash({ command }), (error) => {
 			assert.ok(error.message.includes(guidance), `${command}: ${error.message}`);
 			return true;
 		});

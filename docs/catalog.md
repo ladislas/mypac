@@ -18,7 +18,7 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`shared-append-system`](../extensions/shared-append-system/) | Background behavior | Shared project instructions appended to the system prompt |
 | [`slidedeck`](../extensions/slidedeck/) | `/pac-slidedeck` | Self-contained HTML presentations saved outside the repository |
 | [`undo`](../extensions/undo/) | `/undo` | Restore the previous user message to the editor |
-| [`uv`](../extensions/uv/) | `bash` wrapper | Redirect Python workflows toward `uv` |
+| [`uv`](../extensions/uv/) | `tool_call` (Bash) | Redirect Python workflows toward `uv` |
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree`, `/pac-lwot-worktree` | Open issue, PR, scratch, and resumed Pi workspaces in iTerm; optionally submit `/pac-lwot` on launch |
 

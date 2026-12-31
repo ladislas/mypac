@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import slidedeckExtension from "../extensions/slidedeck/index.ts";
-import uvExtension from "../extensions/uv/index.ts";
+import { createBashTool } from "@earendil-works/pi-coding-agent";
 
 // Exercise the schemas actually registered by mypac against the pinned validator.
 function registeredTool(extension) {
@@ -52,8 +52,8 @@ test("pinned validator rejects malformed JSON arguments before tool execution", 
 		/Invalid arguments for tool "save_slidedeck"/);
 });
 
-test("wrapped bash retains its schema and executes validated arguments", async () => {
-	const bash = registeredTool(uvExtension);
+test("native bash retains its schema and executes validated arguments", async () => {
+	const bash = createBashTool(process.cwd());
 	const args = validate(bash, { command: "printf pi-compatibility", timeout: "5" });
 	assert.equal(args.timeout, 5);
 	const result = await bash.execute("compatibility", args);
