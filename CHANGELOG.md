@@ -62,6 +62,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Ignore repository-local Git environment overrides during evaluations so disposable checkouts and evidence capture cannot reset the caller’s staged changes. ([#630](https://github.com/ladislas/mypac/issues/630))
 - Prevent duplicate `/pac-lwot-worktree` submissions across Pi processes. Automatic launch and manual recovery share one single-use ID that expires after five minutes. ([#624](https://github.com/ladislas/mypac/issues/624))
 
 - Offer `/codex fork` in the blocked TUI when another writer owns the conversation. The copy gets its own writer and verifies inherited account consent independently. ([#612](https://github.com/ladislas/mypac/issues/612))
