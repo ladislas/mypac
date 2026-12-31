@@ -140,8 +140,7 @@ function assertPromptTokens(output, expected) {
 	const match = output.match(/Pi base \+ other system instructions: ~(\d+) tok/);
 	assert.ok(match, `Missing base prompt token estimate in:\n${output}`);
 	const actual = Number(match[1]);
-	// The shared block includes its absolute path and is rounded separately from the whole prompt.
-	assert.ok(Math.abs(actual - expected) <= 1, `Expected about ${expected} base prompt tokens, got ${actual}`);
+	assert.equal(actual, expected);
 }
 
 for (const reason of ["new", "resume", "fork"]) {

@@ -7,7 +7,6 @@ import {
 	buildPersonaSystemPrompt,
 	formatPersonaList,
 	getPersonaStateFromBranch,
-	insertPersonaSystemPrompt,
 	loadPersonas,
 	parsePersonaCommand,
 } from "./helpers.ts";
@@ -110,43 +109,6 @@ test("buildPersonaSystemPrompt wraps persona content with precedence guardrails"
 	assert.match(prompt, /personas\/rick\.md/);
 	assert.match(prompt, /must not override higher-priority instructions/);
 	assert.match(prompt, /# Persona\n\nBe sharp\./);
-});
-
-test("insertPersonaSystemPrompt inserts before append-system prompt", () => {
-	const append = "Append instructions";
-	const block = "\n\n## Active Persona: rick\n\nPersona text";
-	const result = insertPersonaSystemPrompt(`Pi base\n\n${append}\n\n<project_context>`, block, append);
-
-	assert.ok(result.indexOf("Pi base") < result.indexOf("## Active Persona"));
-	assert.ok(result.indexOf("## Active Persona") < result.indexOf(append));
-});
-
-test("insertPersonaSystemPrompt inserts before project context when append prompt is absent", () => {
-	const block = "\n\n## Active Persona: rick\n\nPersona text";
-	const result = insertPersonaSystemPrompt("Pi base\n\n<project_context>", block);
-
-	assert.ok(result.indexOf("## Active Persona") < result.indexOf("<project_context>"));
-});
-
-test("insertPersonaSystemPrompt inserts before current date when no earlier marker exists", () => {
-	const block = "\n\n## Active Persona: rick\n\nPersona text";
-	const result = insertPersonaSystemPrompt("Pi base\nCurrent date: 2026-05-25", block);
-
-	assert.match(result, /Persona text\nCurrent date:/);
-});
-
-test("insertPersonaSystemPrompt does not match inline current date text", () => {
-	const block = "\n\n## Active Persona: rick\n\nPersona text";
-	const result = insertPersonaSystemPrompt("Pi base mentions Current date: as text", block);
-
-	assert.equal(result, "Pi base mentions Current date: as text\n\n## Active Persona: rick\n\nPersona text");
-});
-
-test("insertPersonaSystemPrompt is idempotent", () => {
-	const block = "\n\n## Active Persona: rick\n\nPersona text";
-	const prompt = `Pi base${block}\n\nCurrent date: 2026-05-25`;
-
-	assert.equal(insertPersonaSystemPrompt(prompt, block), prompt);
 });
 
 test("getPersonaStateFromBranch returns the latest valid persona state", () => {

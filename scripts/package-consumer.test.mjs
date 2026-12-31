@@ -197,6 +197,39 @@ test("installed prompts use Pi defaults and explicit argument expansion", async 
 	assert.equal(expandPromptTemplate("/pac-lwot issue 329", []), "/pac-lwot issue 329");
 });
 
+// Exercise Pi's pinned diff, replay and request formatter without a provider or credentials.
+async function offlineTranscript() {
+	const packages = path.join(consumerDir, "node_modules", "@earendil-works");
+	const { buildSystemPrompt, buildSystemPromptSections, diffSystemPromptSections } =
+		await import(pathToFileURL(path.join(packages, "pi-coding-agent/dist/core/system-prompt.js")));
+	const { getCurrentSystemMessage, getCurrentSystemPrompt } =
+		await import(pathToFileURL(path.join(packages, "pi-ai/dist/index.js")));
+	const { prepareResponsesPrompt } =
+		await import(pathToFileURL(path.join(packages, "pi-ai/dist/api/openai-responses-shared.js")));
+	const messages = [];
+	const instructions = (supportsMidConvoSystemMessages) => prepareResponsesPrompt(
+		{ input: ["text"], provider: "openai", api: "openai-responses", id: "fixture" },
+		{ messages }, new Set(), { supportsMidConvoSystemMessages },
+	).input.filter((item) => item.role === "system").map((item) => item.content);
+
+	return async (runner, options, custom = false) => {
+		const trigger = custom
+			? { messageType: "custom", message: { customType: "fixture", content: "Continue", display: false } }
+			: { messageType: "user", prompt: "test" };
+		const { systemPromptOptions } = await runner.emitBeforeAgentStart(trigger, options);
+		assert.equal(systemPromptOptions.forceSystemPrompt, undefined);
+		assert.equal(systemPromptOptions.appendSystemPrompt, options.appendSystemPrompt ?? "");
+		const sections = buildSystemPromptSections(systemPromptOptions);
+		const patch = diffSystemPromptSections(getCurrentSystemMessage(messages)?.sections ?? {}, sections);
+		if (patch) messages.push({ role: "system", content: "", sections: patch, timestamp: messages.length });
+		messages.push({ role: "user", content: custom ? "Continue" : "test", timestamp: messages.length });
+		const current = getCurrentSystemPrompt(messages);
+		assert.deepEqual(getCurrentSystemMessage(messages).sections, sections);
+		assert.deepEqual(instructions(false), [current]);
+		return { current, fresh: buildSystemPrompt(systemPromptOptions), patch, history: instructions(true) };
+	};
+}
+
 test("installed workflow guidance follows Pi's selected package across reloads", async (t) => {
 	const cwd = path.join(fixtureRoot, "unrelated");
 	const agentDir = path.join(fixtureRoot, "workflow-agent");
@@ -212,23 +245,41 @@ test("installed workflow guidance follows Pi's selected package across reloads",
 	t.after(() => session.dispose());
 	await session.bindExtensions({ mode: "print" });
 	const core = path.join(consumerDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "core");
-	const { buildSystemPrompt } = await import(pathToFileURL(path.join(core, "system-prompt.js")));
+	const turn = await offlineTranscript();
+	let result;
+	const { buildContextViewData, estimateTokens } = await import(pathToFileURL(path.join(other, "extensions/context/data.ts")));
+	async function checkContext(prompt, block) {
+		const data = await buildContextViewData(
+			{ getCommands: () => [], getActiveTools: () => [], getAllTools: () => [] },
+			{ cwd, getSystemPrompt: () => session.systemPrompt, getContextUsage: () => null, sessionManager: session.sessionManager },
+			[], new Set(), prompt,
+		);
+		assert.equal(data.systemBreakdown.totalTokens, estimateTokens(prompt ?? session.systemPrompt));
+		assert.deepEqual(data.systemBreakdown.sharedInstructions, block ? {
+			path: block.match(/<shared_append_system_instructions path="([^"]+)">/)[1],
+			tokens: estimateTokens(block),
+		} : null);
+	}
 	const { expandPromptTemplate } = await import(pathToFileURL(path.join(core, "prompt-templates.js")));
 	async function roots(packages) {
 		if (packages) {
 			await configure(packages);
 			await session.reload();
 		}
-		const { systemPromptOptions } = await session.extensionRunner.emitBeforeAgentStart(
-			{ messageType: "user", prompt: "test" }, { skills: session.resourceLoader.getSkills().skills, cwd },
-		);
-		return [...buildSystemPrompt(systemPromptOptions).matchAll(/^MYPAC_PACKAGE_ROOT: (.+)$/gm)].map((m) => m[1]);
+		await checkContext();
+		result = await turn(session.extensionRunner, { cwd, appendSystemPrompt: "" });
+		await checkContext(result.fresh, result.fresh.match(/<shared_append_system_context>[^]*?<\/shared_append_system_context>/)?.[0]);
+		assert.ok((result.current.match(/<shared_append_system_context>/g) ?? []).length <= 1);
+		return [...result.current.matchAll(/^MYPAC_PACKAGE_ROOT: (.+)$/gm)].map((m) => m[1]);
 	}
 
 	const [root, ...duplicates] = await roots();
 	assert.deepEqual(duplicates, []);
 	assert.ok(root && path.isAbsolute(root), "expected an absolute workflow root");
 	assert.equal(await realpath(root), await realpath(installedPackageDir));
+	assert.ok(result.current.includes(`<shared_append_system_instructions path="${path.join(root, "shared/SHARED_APPEND_SYSTEM.md")}">`));
+	const reversed = await roots([pkg(other, { prompts: [], skills: [] }), pkg(alias)]);
+	assert.deepEqual(reversed, [root]);
 	const read = pi.createReadTool(cwd);
 	const input = "First line\n  second line";
 	const hidden = session.resourceLoader.getSkills().skills.filter((skill) => skill.disableModelInvocation);
@@ -250,6 +301,15 @@ test("installed workflow guidance follows Pi's selected package across reloads",
 	}
 
 	assert.deepEqual(await roots([pkg(alias, { extensions: [] }), pkg(other)]), [], "foreign extension");
+	assert.ok(result.history[0].includes(root));
+	assert.ok(result.history.at(-1).includes('Updated system prompt section "shared_append_system_context"'));
+	assert.deepEqual(await roots([pkg(alias, { extensions: [] })]), [], "disabled");
+	assert.ok(result.history.at(-1).includes('Removed system prompt section "shared_append_system_context"'));
+	assert.deepEqual(await roots([pkg(other)]), [await realpath(other)]);
+	assert.ok(!result.current.includes(root));
+	assert.ok(result.history[0].includes(root));
+	assert.ok(result.history.at(-1).includes(await realpath(other)));
+	assert.deepEqual(await roots([pkg(alias, { skills: [] })]), [], "missing skills");
 	assert.deepEqual(await roots([pkg(alias, { skills: [] }), pkg(other)]), [], "foreign skills");
 	assert.deepEqual(await roots([
 		pkg(alias, { prompts: ["prompts/pac-explore.md"], skills: [], extensions: [] }),
@@ -261,26 +321,92 @@ test("installed workflow guidance follows Pi's selected package across reloads",
 		pkg(alias, { prompts: [], skills: ["skills/pac-grill-me"] }),
 	]);
 	assert.deepEqual(await Promise.all(filtered.map((p) => realpath(p))), [await realpath(other)]);
+	await rm(path.join(other, "shared/SHARED_APPEND_SYSTEM.md"));
+	assert.deepEqual(await roots([pkg(other)]), []);
+	assert.ok(!result.current.includes("<shared_append_system_context>"));
+	assert.ok(result.current.includes("Be terse; avoid restating existing context unless it is necessary."));
 });
 
-test("installed persona and append-system resources compose into the system prompt", async () => {
-	const packageDir = await copyInstalledPackage("composition-package");
-	// Personas are mypac-managed resources, and append-system composition is extension behavior;
-	// Pi exposes neither through a package-level API, so validate their installed extension seams directly.
-	const personaHelpers = await import(pathToFileURL(path.join(packageDir, "extensions", "personas", "helpers.ts")));
-	const appendHelpers = await import(pathToFileURL(path.join(packageDir, "extensions", "shared-append-system", "prompt.ts")));
-	const personas = await personaHelpers.loadPersonas(packageDir);
-	assert.deepEqual(personas.map((persona) => persona.name), ["rick"]);
+test("installed sections survive every hook order, turn change and Pi preamble", async (t) => {
+	const source = await copyInstalledPackage("composition-package");
+	const cwd = await mkdtemp(path.join(fixtureRoot, "composition-"));
+	const agentDir = path.join(cwd, "agent");
+	await mkdir(agentDir);
+	const extensions = ["shared-append-system", "personas"].map((name) => `extensions/${name}/index.ts`);
+	await writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ packages: [{ source, extensions }] }));
+	const { session } = await pi.createAgentSession({ cwd, agentDir, sessionManager: pi.SessionManager.inMemory(cwd) });
+	t.after(() => session.dispose());
+	await session.bindExtensions({ mode: "print" });
+	const runner = session.extensionRunner;
+	const persona = (name) => runner.getCommand("persona").handler(name, {
+		ui: { setStatus() {}, notify() {}, theme: { fg: (_color, text) => text } },
+	});
+	const loaded = session.resourceLoader.getExtensions().extensions;
+	const shared = loaded.find((ext) => ext.path.includes("/shared-append-system/"));
+	const personas = loaded.find((ext) => ext.path.includes("/personas/"));
+	let value;
+	const peer = { path: "peer", handlers: new Map([["before_agent_start", [({ systemPromptOptions }) => {
+		if (value) systemPromptOptions.sections.peer = value;
+	}]]]) };
+	const canonical = (await readFile(path.join(repoRoot, "shared/SHARED_APPEND_SYSTEM.md"), "utf8")).trim();
+	const steering = "Be terse; avoid restating existing context unless it is necessary.";
+	const options = { cwd, appendSystemPrompt: "Global append\n\nLocal append",
+		contextFiles: [{ path: path.join(cwd, "AGENTS.md"), content: "Project policy" }], customPrompt: "Custom preamble" };
 
-	const sharedPath = path.join(packageDir, "shared", "SHARED_APPEND_SYSTEM.md");
-	const sharedContent = await readFile(sharedPath, "utf8");
-	assert.equal(sharedContent, await readFile(path.join(repoRoot, "shared", "SHARED_APPEND_SYSTEM.md"), "utf8"));
-	assert.ok(sharedContent.trim().length > 0);
-	const sharedBlock = appendHelpers.formatSharedAppendSystemPrompt(sharedContent, sharedPath);
-	const appendPrompt = "Consumer append-system prompt";
-	const composed = appendHelpers.insertSharedAppendSystemPrompt(`Pi base\n\n${appendPrompt}`, sharedBlock, appendPrompt);
-	assert.ok(composed.includes(`\n${sharedContent.trim()}\n`), "installed instructions must survive composition verbatim");
-	assert.ok(composed.indexOf(sharedContent.trim()) < composed.indexOf(appendPrompt));
-	assert.ok(composed.indexOf("Pi base") < composed.indexOf("<shared_append_system_context>"));
-	assert.ok(composed.indexOf("<shared_append_system_context>") < composed.indexOf(appendPrompt));
+	for (const order of ["SPX", "SXP", "PSX", "PXS", "XSP", "XPS"]) {
+		const hooks = [...order].map((key) => ({ S: shared, P: personas, X: peer })[key]);
+		const ordered = new pi.ExtensionRunner(hooks, session.resourceLoader.getExtensions().runtime,
+			cwd, session.sessionManager, session.modelRegistry);
+		const turn = await offlineTranscript();
+		let previous;
+		let active;
+		for (const [name, next, changed] of [
+			["off", "Peer A"], [null, "Peer A", "repeat"], ["rick", "Peer A", "mypac_persona"],
+			[null, "Peer B", "peer"], ["off", "Peer B", "mypac_persona"], [null, null, "peer"],
+			["rick", null, "mypac_persona"], [null, "Peer A", "peer"],
+		]) {
+			if (name) {
+				await persona(name);
+				active = name === "rick";
+			}
+			value = next;
+			const result = await turn(ordered, options, changed === "repeat");
+			for (const text of [result.current, result.fresh]) {
+				for (const part of [canonical, steering, "<shared_append_system_context>", "MYPAC_PACKAGE_ROOT: ",
+					options.appendSystemPrompt, "Project policy", options.customPrompt]) {
+					assert.equal(text.split(part).length, 2, order);
+				}
+				assert.equal(text.split("## Active Persona: rick").length, active ? 2 : 1);
+				assert.deepEqual(text.match(/Peer [AB]/g) ?? [], next ? [next] : []);
+			}
+			if (previous) {
+				assert.equal(result.history[0], previous.history[0]);
+				if (changed === "repeat") {
+					assert.equal(result.patch, undefined);
+					assert.deepEqual(result.history, previous.history);
+				} else {
+					assert.deepEqual(Object.keys(result.patch), [changed]);
+					const action = result.patch[changed] === null ? "Removed" : "Updated";
+					assert.ok(result.history.at(-1).includes(`${action} system prompt section "${changed}"`));
+					if (action === "Removed" && changed === "mypac_persona") {
+						assert.ok(result.history.some((text) => text.includes("## Active Persona: rick")));
+					}
+					const prefix = previous.current.split(`<${changed}>`)[0].trimEnd();
+					assert.ok(result.current.startsWith(prefix));
+				}
+			}
+			previous = result;
+		}
+	}
+	for (let mask = 0; mask < 8; mask++) {
+		const turn = await offlineTranscript();
+		const { current } = await turn(runner, {
+			cwd, appendSystemPrompt: mask & 1 ? options.appendSystemPrompt : "",
+			contextFiles: mask & 2 ? options.contextFiles : [], customPrompt: mask & 4 ? options.customPrompt : undefined,
+		});
+		assert.equal(current.includes(options.appendSystemPrompt), Boolean(mask & 1));
+		assert.equal(current.includes("Project policy"), Boolean(mask & 2));
+		assert.equal(current.startsWith(options.customPrompt), Boolean(mask & 4));
+		for (const part of [canonical, steering, "## Active Persona: rick"]) assert.equal(current.split(part).length, 2);
+	}
 });

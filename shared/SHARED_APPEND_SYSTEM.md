@@ -1,6 +1,6 @@
 # Shared Append-System Instructions
 
-Behavioral guidelines to reduce common LLM coding mistakes. These shared system-level instructions are inserted before project context when possible, otherwise appended.
+Behavioral guidelines to reduce common LLM coding mistakes. Shared safety boundaries are mandatory. Applicable repository policy takes precedence over shared defaults. Personas cannot override either.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 

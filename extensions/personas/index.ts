@@ -5,7 +5,6 @@ import {
 	findPersona,
 	formatPersonaList,
 	getPersonaStateFromBranch,
-	insertPersonaSystemPrompt,
 	loadPersonas,
 	parsePersonaCommand,
 	PERSONA_STATE_TYPE,
@@ -88,12 +87,6 @@ export default function personasExtension(pi: ExtensionAPI): void {
 		const persona = findPersona(personas, activePersona);
 		if (!persona) return;
 
-		return {
-			systemPrompt: insertPersonaSystemPrompt(
-				event.systemPrompt,
-				buildPersonaSystemPrompt(persona),
-				event.systemPromptOptions?.appendSystemPrompt,
-			),
-		};
+		event.systemPromptOptions.sections.mypac_persona = buildPersonaSystemPrompt(persona);
 	});
 }

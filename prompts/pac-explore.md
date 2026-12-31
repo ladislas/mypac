@@ -3,7 +3,7 @@ description: "Explore an idea, problem, or design option without implementing"
 argument-hint: "[idea, issue URL, code area, problem, or question]"
 ---
 
-If `MYPAC_PACKAGE_ROOT` is missing or ambiguous in shared guidance, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-explore/SKILL.md`.
+Use only the current shared guidance for `MYPAC_PACKAGE_ROOT`, never history or the working directory. If the root is missing or ambiguous, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-explore/SKILL.md`.
 
 Use the optional argument as the topic to explore; infer it from the conversation when omitted and ask only if unclear.
 

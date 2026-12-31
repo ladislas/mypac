@@ -3,6 +3,6 @@ description: "Grill issue-backed work and persist durable outcomes to GitHub iss
 argument-hint: "[GitHub issue/PR | free text]"
 ---
 
-If `MYPAC_PACKAGE_ROOT` is missing or ambiguous in shared guidance, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-grill-with-docs/SKILL.md`.
+Use only the current shared guidance for `MYPAC_PACKAGE_ROOT`, never history or the working directory. If the root is missing or ambiguous, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-grill-with-docs/SKILL.md`.
 
 **Provided arguments**: $@
