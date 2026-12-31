@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, SessionManager } from "@earendil-works/pi-coding-agent";
+import worktree from "../pac-worktree/index.ts";
+import { createSubmission } from "../pac-worktree/submission.ts";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
 
 async function fixture(t, { headroom = false } = {}) {
@@ -56,8 +58,8 @@ async function fixture(t, { headroom = false } = {}) {
 	});
 	await accounts.setDefault(cwd, work);
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 1 } }));
-	async function createRuntime({ sessionManager, sessionStartEvent }) {
-		const services = await createAgentSessionServices({ cwd, agentDir: dir, resourceLoaderOptions: {
+	async function createRuntime({ sessionManager, sessionStartEvent, cwd: workspace = cwd }) {
+		const services = await createAgentSessionServices({ cwd: workspace, agentDir: dir, resourceLoaderOptions: {
 			additionalExtensionPaths: extensions, noSkills: true, noPromptTemplates: true, noThemes: true,
 		} });
 		assert.deepEqual(services.resourceLoader.getExtensions().errors, []);
@@ -81,6 +83,67 @@ test("disposable Headroom: cancelled retries, account isolation and tool output 
 }, async t => {
 	const { validate } = await import("./headroom-probe.mjs");
 	await validate(t, await fixture(t));
+});
+
+test("managed one-go requires the original store and a ready child guard before claiming", async t => {
+	const { dir, cwd, session, createRuntime, accounts, personal, attempts } = await fixture(t);
+	const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe", env: { HOME: dir, PATH: process.env.PATH } });
+	git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial");
+	const workspace = join(dir, "child");
+	git("worktree", "add", "--detach", workspace);
+	await session.bindExtensions({ mode: "tui" });
+	const prompt = "/pac-lwot https://github.com/ladislas/mypac/issues/633";
+	const id = createSubmission(workspace, prompt, session.sessionManager);
+	const sent = [], errors = [];
+	let start;
+	worktree({
+		registerCommand() {}, registerEntryRenderer() {}, on(name, handler) { if (name === "session_start") start = handler; },
+		getCommands: () => [{ name: "pac-lwot", source: "prompt" }],
+		sendUserMessage: text => sent.push(text), appendEntry: (_, entry) => errors.push(entry.detail),
+	});
+	let manager = SessionManager.create(workspace, join(dir, "sessions"));
+	const launch = () => {
+		process.env.PAC_WORKTREE_SUBMIT_ID = id;
+		start({ reason: "startup" }, { mode: "tui", cwd: workspace, sessionManager: manager });
+	};
+	delete process.env.MYPAC_MANAGED_CODEX;
+	launch();
+	assert.deepEqual(sent, []);
+	assert.match(errors.at(-1), /MYPAC_MANAGED_CODEX/);
+	process.env.MYPAC_MANAGED_CODEX = "1";
+	launch();
+	assert.deepEqual(sent, []);
+	async function open(select) {
+		manager = SessionManager.create(workspace, join(dir, "sessions"));
+		const child = (await createRuntime({ cwd: workspace, sessionManager: manager })).session;
+		t.after(async () => {
+			await child.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			child.dispose();
+			await child.modelRuntime.dispose();
+		});
+		await child.bindExtensions({ mode: "tui", uiContext: { select, notify() {} } });
+		return child.modelRuntime.getProvider("openai-codex").mypacCodexState().label;
+	}
+	// A fully active guard with identical accounts in another profile is insufficient.
+	process.env.PI_CODING_AGENT_DIR = join(dir, "other");
+	cpSync(join(dir, "codex-accounts"), join(dir, "other", "codex-accounts"), { recursive: true });
+	chmodSync(join(dir, "other", "codex-accounts"), 0o700);
+	assert.equal(await open(), "Work");
+	launch();
+	assert.deepEqual(sent, []);
+	process.env.PI_CODING_AGENT_DIR = dir;
+	await accounts.setDefault(cwd, null);
+	let asked = false;
+	assert.equal(await open(async () => { asked = true; launch(); return "Cancel"; }), "blocked");
+	assert.ok(asked);
+	launch();
+	assert.deepEqual(sent, []);
+	await accounts.setDefault(cwd, personal);
+	assert.equal(await open(), "Personal");
+	launch();
+	launch();
+	assert.deepEqual(sent, [prompt]);
+	assert.deepEqual(attempts, []);
 });
 
 function offline(home) {

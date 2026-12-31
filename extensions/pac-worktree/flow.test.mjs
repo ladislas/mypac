@@ -11,6 +11,9 @@ import extension from "./index.ts";
 import { buildLaunchCommand } from "./launcher.ts";
 import { createSubmission } from "./submission.ts";
 
+// These launch fixtures exercise unmanaged Pi, regardless of the developer's profile.
+delete process.env.MYPAC_MANAGED_CODEX;
+
 const repo = "ladislas/mypac";
 const issue = `https://github.com/${repo}/issues/550`;
 const pr = `https://github.com/${repo}/pull/551`;

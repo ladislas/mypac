@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -93,6 +93,13 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 	const policy = join(root, "policy.sqlite");
 	checkPrivate(policy);
 	closeSync(openSync(policy, "a", 0o600));
+	function storeId() {
+		checkPrivate(root, true);
+		checkPrivate(policy);
+		const { dev, ino } = lstatSync(policy, { bigint: true });
+		return createHash("sha256").update(JSON.stringify([realpathSync(policy), String(dev), String(ino)])).digest("hex");
+	}
+	const opened = storeId();
 	const db = new DatabaseSync(policy);
 	db.exec(`PRAGMA busy_timeout = 5000;
 		CREATE TABLE IF NOT EXISTS slots (slot TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;
@@ -213,6 +220,10 @@ export function openCodexAccounts(agentDir = getAgentDir()) {
 	}
 
 	return {
+		policyStore() {
+			if (storeId() !== opened) throw new Error("Managed Codex policy store changed; reopen Pi");
+			return opened;
+		},
 		createSlot, login, verify, setDefault, resolveDefault, identity, slots, openSession, policyFor,
 		logout: (slot: string) => native(store(slot), runtime => runtime.logout(provider)),
 		close: () => db.close(),
