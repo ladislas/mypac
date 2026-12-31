@@ -14,9 +14,16 @@ require_command() {
 }
 
 require_version() {
-	local output
+	local output version
 	output="$("$1" --version)"
-	if [[ "$output" != *"$2"* ]]; then
+	case "$1" in
+		node) version="${output#v}" ;;
+		gh) version="${output#gh version }" ;;
+		headroom) version="${output#headroom, version }" ;;
+		wt) version="${output#wt }"; version="${version#v}" ;;
+		*) version="${output#"$1" }" ;;
+	esac
+	if [[ "${version%%[[:space:]]*}" != "$2" ]]; then
 		echo "Error: expected $1 version $2, got: $output" >&2
 		exit 1
 	fi
@@ -191,13 +198,13 @@ verify_environment() {
 	if [[ "$worktrunk_declared" == true ]]; then
 		wt list --format=json >/dev/null
 	fi
-	pi_list="$(pi list --no-approve)"
+	pi_list="$(pi list --no-approve | sed -e 's/^[[:space:]]*//' -e '/^npm:/s/ (filtered)$//')"
 	for index in "${!phases[@]}"; do
 		if [[ "${phases[$index]}" == pi ]]; then
-			grep -F -- "${specifications[$index]}" <<< "$pi_list" >/dev/null
+			grep -Fx -- "${specifications[$index]}" <<< "$pi_list" >/dev/null
 		fi
 	done
-	grep -F -- "$root" <<< "$pi_list" >/dev/null
+	grep -Fx -- "$root" <<< "$pi_list" >/dev/null
 	pi --offline --no-approve --no-session --print </dev/null >/dev/null
 	echo "Global Pi environment is in sync."
 }

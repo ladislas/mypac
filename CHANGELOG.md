@@ -62,6 +62,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Verify exact tool versions, Pi package pins, and checkout paths during sync so prereleases and longer names no longer pass as matches. ([#636](https://github.com/ladislas/mypac/issues/636))
 - Preserve peer prompt sections across persona changes and reloads, prefer the validated workflow owner, and count only present shared guidance in `/context`. ([#645](https://github.com/ladislas/mypac/issues/645))
 - Preserve Pi’s configured shell and command prefix when uv adds Python shims to native Bash calls. ([#635](https://github.com/ladislas/mypac/issues/635))
 - Use `MYPAC_PACKAGE_ROOT` from shared guidance for hidden workflows and `/pac-llat`. Ask when package ownership is unclear instead of reading same-named project files. ([#634](https://github.com/ladislas/mypac/issues/634))
