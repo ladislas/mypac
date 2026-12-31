@@ -1,16 +1,16 @@
 #!/usr/bin/env -S node --experimental-strip-types
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildCanonicalEvaluationResult,
   regenerateEvaluationReport,
   writeEvaluationOutputs,
 } from "../lib/pac-eval-results.ts";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, loadSkills, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { assertEvaluationAllowed } from "../lib/codex-accounts.ts";
 import { parsePiSessionLines } from "../lib/pi-session-telemetry.ts";
 
@@ -102,6 +102,7 @@ export interface RunSessionTelemetry {
   sessions: Array<{ file: string; id: string | null; startedAt: string | null; cwd: string | null }>;
   messages: number | null;
   assistantTurns: number | null;
+  assistantFailure?: "error" | "aborted";
   tokens: { input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null; total: number | null };
   cost: { reported: number | null; estimated: number | null; unknown?: number | null; total: number | null; currency: "USD" };
   context: { samples: number[]; initial: number | null; peak: number | null; final: number | null; max: number | null };
@@ -116,7 +117,7 @@ export interface RunResult {
   evaluationId: string;
   scenarioId: string;
   profileId: string;
-  status: "passed" | "child_failed" | "timed_out" | "configuration_mismatch" | "verification_failed" | "runner_error";
+  status: "passed" | "missing_execution" | "execution_failed" | "child_failed" | "timed_out" | "configuration_mismatch" | "verification_failed" | "runner_error";
   piVersion: string;
   requestedConfiguration: { model: string; thinking: string };
   executionPolicy: { tools: string[]; packageResources: PackageResources };
@@ -581,6 +582,7 @@ export async function collectRunSessionTelemetry(sessionDirectory: string): Prom
     catch { return null; }
   }))).filter((session) => session !== null);
   const hasSessions = sessions.length > 0;
+  const assistantFailure = sessions.find(session => session.assistantFailure)?.assistantFailure;
   const available = (key: keyof (typeof sessions)[number]["availability"]) => sessions.some((session) => session.availability[key]);
   const sum = (select: (session: (typeof sessions)[number]) => number) => sessions.reduce((total, session) => total + select(session), 0);
   const contextSamples = sessions.flatMap((session) => session.contextTokenSamples);
@@ -608,6 +610,7 @@ export async function collectRunSessionTelemetry(sessionDirectory: string): Prom
       cwd: session.cwd,
     })),
     messages: hasSessions ? sum((session) => session.messages) : null,
+    ...(assistantFailure && { assistantFailure }),
     assistantTurns: hasSessions ? sum((session) => session.assistantTurns) : null,
     tokens: {
       input: available("inputTokens") ? sum((session) => session.inputTokens) : null,
@@ -649,6 +652,50 @@ function commitSummary(log: string): Array<{ sha: string; subject: string }> {
 function inside(path: string, parent: string): boolean {
   const rel = relative(resolve(parent), resolve(path));
   return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== "..");
+}
+
+async function validateResources(profile: EvalProfile, packageDirectory?: string): Promise<void> {
+  const resources = profile.package?.resources;
+  const prompts = new Set<string>();
+  if (packageDirectory && resources) {
+    const root = await realpath(packageDirectory);
+    async function checked(path: string) {
+      if (!inside(await realpath(path), root)) throw new Error(`Resource outside package: ${path}`);
+      return stat(path);
+    }
+
+    for (const resource of resources.prompts ?? []) {
+      const path = join(root, resource);
+      const files = (await checked(path)).isDirectory()
+        ? (await readdir(path)).filter(name => name.endsWith(".md")).map(name => join(path, name))
+        : [path];
+      if (!files.length) throw new Error(`No prompt templates in ${resource}`);
+      for (const file of files) {
+        if (!file.endsWith(".md") || !(await checked(file)).isFile()
+          || !parseFrontmatter(await readFile(file, "utf8")).body.trim()) {
+          throw new Error(`Invalid prompt template: ${file}`);
+        }
+        const command = `/${basename(file, ".md")}`;
+        if (prompts.has(command)) throw new Error(`Duplicate prompt template: ${command}`);
+        prompts.add(command);
+      }
+    }
+    for (const resource of resources.skills ?? []) {
+      const path = join(root, resource);
+      await checked(path);
+      const { skills } = loadSkills({ cwd: root, agentDir: root, includeDefaults: false, skillPaths: [path] });
+      if (!skills.length) throw new Error(`No loadable skills in ${resource}`);
+      for (const skill of skills) await checked(skill.filePath);
+    }
+    for (const resource of resources.extensions ?? []) {
+      if (!(await checked(join(root, resource))).isFile() || !/\.[cm]?[jt]s$/.test(resource)) {
+        throw new Error(`Invalid extension entrypoint: ${resource}`);
+      }
+    }
+  }
+  if (profile.workflow && !prompts.has(profile.workflow)) {
+    throw new Error(`No declared prompt template for workflow ${profile.workflow}`);
+  }
 }
 
 type OwnedManifest = EvalManifest & { outputDirectory: string };
@@ -725,6 +772,7 @@ async function executeIsolatedRun(
       disposable.push(packageDirectory);
       await cloneAt(profile.package.path, packageSha, packageDirectory);
     }
+    await validateResources(profile, packageDirectory);
     await mkdir(sessionDirectory, { recursive: true });
     const invocation = buildPiInvocation(profile, sessionDirectory, scenario.prompt, packageDirectory);
     const command = dependencies.piCommand
@@ -816,6 +864,8 @@ async function executeIsolatedRun(
   const status: RunResult["status"] = error ? "runner_error"
     : child.timedOut ? "timed_out"
     : child.exitCode !== 0 ? "child_failed"
+    : telemetry.assistantFailure ? "execution_failed"
+    : !telemetry.assistantTurns ? "missing_execution"
     : !configurationMatched ? "configuration_mismatch"
     : verification.some((item) => item.status !== "passed") ? "verification_failed"
     : "passed";

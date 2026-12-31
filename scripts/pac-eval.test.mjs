@@ -228,6 +228,7 @@ test("trusted implementation policy explicitly enables bash and selected package
 
 test("pinned Pi runtime keeps evaluation tools isolated while loading explicit extensions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pac-eval-pi-runtime-"));
+  await writeFile(join(directory, "review.md"), "Review $ARGUMENTS");
   const probe = join(directory, "probe.mjs");
   const toolsPath = join(directory, "tools.json");
   await writeFile(probe, `import { writeFileSync } from "node:fs";
@@ -237,7 +238,8 @@ export default function (pi) {
 }`);
   const invocation = buildPiInvocation({
     id: "probe", model: "openai-codex/gpt-6-luna", thinking: "low",
-    package: { path: directory, ref: "HEAD", resources: { extensions: ["probe.mjs"] } },
+    workflow: "/review",
+    package: { path: directory, ref: "HEAD", resources: { prompts: ["review.md"], extensions: ["probe.mjs"] } },
   }, join(directory, "sessions"), "Unused prompt", directory);
   const args = invocation.args.slice(1, -3);
   args[args.indexOf("json")] = "rpc";
@@ -245,7 +247,7 @@ export default function (pi) {
   try {
     await client.start();
     assert.equal((await client.getState()).model?.id, "gpt-6-luna");
-    assert.deepEqual((await client.getCommands()).map(({ name }) => name), ["eval_probe"]);
+    assert.deepEqual((await client.getCommands()).map(({ name }) => name), ["eval_probe", "review"]);
     assert.deepEqual(JSON.parse(await readFile(toolsPath, "utf8")), ["read", "edit", "write", "grep", "find", "ls"]);
   } finally {
     await client.stop();
@@ -433,8 +435,8 @@ await writeFile(join(sessionDir, "session.jsonl"), [
   JSON.stringify({ type: "session", version: 3, id: "fixture", timestamp: "2026-01-01T00:00:00.000Z", cwd: process.cwd() }),
   JSON.stringify({ type: "model_change", id: "1", parentId: null, timestamp: "2026-01-01T00:00:00.000Z", provider, modelId: model }),
   JSON.stringify({ type: "thinking_level_change", id: "2", parentId: "1", timestamp: "2026-01-01T00:00:00.000Z", thinkingLevel: thinking }),
-  JSON.stringify({ type: "message", id: "3", message: { role: "user", content: "fixture prompt" } }),
-  JSON.stringify({ type: "message", id: "4", message: { role: "assistant", provider, model, usage: { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, totalTokens: 20, contextTokens: 15, maxContextTokens: 100, cost: { total: 0.2, totalFromProvider: true } } } }),
+  process.env.FAKE_MODE === "config" ? "" : JSON.stringify({ type: "message", id: "3", message: { role: "user", content: "fixture prompt" } }),
+  process.env.FAKE_MODE === "config" ? "" : JSON.stringify({ type: "message", id: "4", message: { role: "assistant", stopReason: process.env.FAKE_MODE === "error" ? "error" : "stop", provider, model, usage: { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, totalTokens: 20, contextTokens: 15, maxContextTokens: 100, cost: { total: 0.2, totalFromProvider: true } } } }),
 ].join("\\n") + "\\n");
 if (process.env.EVIDENCE_MODE) {
   if (["committed-only", "mixed"].includes(process.env.EVIDENCE_MODE)) {
@@ -483,6 +485,12 @@ test("CLI finishes the matrix and publishes evidence before signaling failure", 
   const repository = join(directory, "source");
   await initializeRepository(repository);
 
+  await mkdir(join(repository, "prompts"));
+  await writeFile(join(repository, "prompts", "review.md"), "Review $ARGUMENTS");
+  await execFileAsync("git", ["add", "prompts"], { cwd: repository });
+  await execFileAsync("git", ["commit", "-qm", "add template"], { cwd: repository });
+  await writeFile(join(repository, "prompts", "missing.md"), "Only in working tree");
+
   // Run the real CLI against a disposable installation with only a fake Pi binary.
   const cli = join(directory, "scripts", "pac-eval.ts");
   const pi = join(directory, "node_modules", "@earendil-works", "pi-coding-agent");
@@ -496,6 +504,9 @@ test("CLI finishes the matrix and publishes evidence before signaling failure", 
 
   for (const [mode, expected, code] of [
     ["success", ["passed"], 0],
+    ["resources", ["passed", "runner_error", "runner_error", "runner_error", "runner_error"], 1],
+    ["config", ["missing_execution"], 1],
+    ["error", ["execution_failed"], 1],
     ["mixed", ["verification_failed", "passed"], 1],
     ["failure", ["child_failed"], 1],
   ]) {
@@ -503,12 +514,25 @@ test("CLI finishes the matrix and publishes evidence before signaling failure", 
     const manifest = validManifest(repository, output);
     manifest.profiles = [manifest.profiles[0]];
     const scenario = manifest.scenarios[0];
+    if (mode === "success") delete scenario.verify;
+    if (mode === "resources") {
+      const candidate = (id, workflow, resources) => ({
+        ...manifest.profiles[0], id, workflow, package: { path: repository, ref: "HEAD", resources },
+      });
+      manifest.profiles = [
+        candidate("valid", "/review", { prompts: ["prompts/review.md"] }),
+        candidate("missing", "/missing", { prompts: ["prompts/missing.md"] }),
+        candidate("wrong", "/missing", { prompts: ["prompts"] }),
+        candidate("skill", undefined, { skills: ["absent"] }),
+        candidate("extension", undefined, { extensions: ["absent.ts"] }),
+      ];
+    }
     if (mode === "mixed") {
       manifest.scenarios.unshift({ ...scenario, id: "first", verify: [{ command: "node", args: ["-e", "process.exit(1)"] }] });
     }
     const result = spawnSync(process.execPath, ["--experimental-strip-types", cli, await writeManifest(directory, manifest)], {
       encoding: "utf8",
-      env: { ...process.env, PI_CODING_AGENT_DIR: join(directory, "agent"), FAKE_FAILURE: mode === "failure" ? "1" : "0" },
+      env: { ...process.env, PI_CODING_AGENT_DIR: join(directory, "agent"), FAKE_MODE: mode, FAKE_FAILURE: mode === "failure" ? "1" : "0" },
     });
     assert.ok(result.stdout, result.stderr);
     const summary = JSON.parse(result.stdout);
@@ -518,6 +542,13 @@ test("CLI finishes the matrix and publishes evidence before signaling failure", 
     assert.deepEqual(saved.runs.map(run => run.status), expected, mode);
     for (const status of expected) assert.ok(html.includes(`>${status}</span>`), mode);
     assert.equal(result.status, code, mode);
+    if (mode === "resources") {
+      assert.match(html, /<dd>Not run<\/dd>/);
+      for (const run of saved.runs.slice(1)) assert.equal(run.child.exitCode, null);
+      assert.match(saved.runs[1].error, /missing.md/);
+      assert.match(saved.runs[2].error, /\/missing/);
+    }
+    if (mode === "config") assert.equal(saved.runs[0].verification[0].status, "passed");
   }
 });
 

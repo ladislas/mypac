@@ -44,7 +44,9 @@ A profile can vary one or more of these inputs:
 - **Skill:** add package-relative skill files or directories to `package.resources.skills`.
 - **Extension:** add explicit extension entrypoints to `package.resources.extensions`. Automatic extension discovery remains disabled.
 
-Only listed package resources are loaded. This supports focused package, ref, workflow, prompt, skill, and extension comparisons without exposing the entire maintainer environment.
+Before launching Pi, the runner checks only the listed resources in the checkout of the resolved package SHA. A workflow must match a declared template by filename: `/review` needs `review.md`, listed directly or in a listed directory (not a subdirectory). Missing, empty, or ambiguous templates cause a `runner_error` instead of sending a literal slash command. Omit `workflow` for plain prompts.
+
+Use self-contained resources. The runner checks skill discovery and extension entrypoint paths, not transitive imports or runtime behavior. It does not install package dependencies or run installation scripts.
 
 ## Execution policies
 
@@ -80,7 +82,9 @@ npm run eval -- evaluations/mvp-smoke/manifest.json
 
 The execution plan is printed before launch. Each child run retains normalized status, resolved refs/SHAs, requested and actual configuration, available telemetry, external-verification results, git status/diff/commits, stdout/stderr, session metadata, timing, and requested artifacts. `diff.patch` is the authoritative final-change artifact: it compares the resolved evaluation base SHA with the final working tree, so it includes committed, staged, unstaged, and non-ignored untracked changes. `commits.txt` is optional supporting history for commits created after the base; an empty commit history does not imply an empty final diff. Git capture failures mark the run as `runner_error` rather than emitting a successful-looking empty patch. Disposable repository, package, home, and Pi config clones are removed after evidence capture.
 
-Normalized statuses are `passed`, `child_failed`, `timed_out`, `configuration_mismatch`, `verification_failed`, and `runner_error`. Missing telemetry or pricing remains explicitly unknown; it is never converted to zero.
+A run is `passed` only if the child exits successfully, the session records an assistant turn, the configuration matches, and any configured verifiers pass. A zero exit without an assistant turn is `missing_execution`; a final assistant error or abort is `execution_failed`. Verifiers are optional and cannot override either failure. Neither a passing run nor a passing verifier grades response quality; that requires human review.
+
+Other statuses are `child_failed`, `timed_out`, `configuration_mismatch`, `verification_failed`, and `runner_error`. Missing telemetry or pricing remains explicitly unknown; it is never converted to zero.
 
 ## Results and report
 
