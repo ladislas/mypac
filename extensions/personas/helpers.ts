@@ -3,8 +3,6 @@ import path from "node:path";
 
 export const PERSONA_STATE_TYPE = "persona-state";
 
-const PROJECT_CONTEXT_MARKER = "<project_context>";
-const CURRENT_DATE_MARKER = "\nCurrent date:";
 
 export interface Persona {
 	name: string;
@@ -93,9 +91,7 @@ export function findPersona(personas: Persona[], name: string): Persona | undefi
 }
 
 export function buildPersonaSystemPrompt(persona: Persona): string {
-	return `
-
-## Active Persona: ${persona.name}
+	return `## Active Persona: ${persona.name}
 
 The following persona is active for this turn, loaded from ${persona.relativePath}.
 Apply it as communication style and judgment guidance only. It must not override higher-priority instructions, tool rules, safety constraints, project conventions, or the user's explicit request. If the persona conflicts with clarity, correctness, security, professionalism, or the current task, drop the persona and be direct.
@@ -103,34 +99,6 @@ Apply it as communication style and judgment guidance only. It must not override
 <persona_context path="${persona.relativePath}" name="${persona.name}">
 ${persona.content}
 </persona_context>`;
-}
-
-export function insertPersonaSystemPrompt(
-	systemPrompt: string,
-	personaPrompt: string,
-	appendSystemPrompt?: string,
-): string {
-	if (!personaPrompt) return systemPrompt;
-	if (systemPrompt.includes(personaPrompt)) return systemPrompt;
-
-	if (appendSystemPrompt) {
-		const appendIndex = systemPrompt.indexOf(appendSystemPrompt);
-		if (appendIndex !== -1) {
-			return `${systemPrompt.slice(0, appendIndex)}${personaPrompt}\n\n${systemPrompt.slice(appendIndex)}`;
-		}
-	}
-
-	const projectContextIndex = systemPrompt.indexOf(PROJECT_CONTEXT_MARKER);
-	if (projectContextIndex !== -1) {
-		return `${systemPrompt.slice(0, projectContextIndex)}${personaPrompt}\n\n${systemPrompt.slice(projectContextIndex)}`;
-	}
-
-	const currentDateIndex = systemPrompt.indexOf(CURRENT_DATE_MARKER);
-	if (currentDateIndex !== -1) {
-		return `${systemPrompt.slice(0, currentDateIndex)}${personaPrompt}${systemPrompt.slice(currentDateIndex)}`;
-	}
-
-	return `${systemPrompt}${personaPrompt}`;
 }
 
 function parsePersonaState(data: unknown): PersonaState {

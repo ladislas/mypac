@@ -23,12 +23,9 @@ for (const messageType of ["user", "custom"]) {
 				? { prompt: "Hello" }
 				: { message: { customType: "fixture", content: "Continue", display: false } }),
 			systemPrompt: "Pi base",
-			systemPromptOptions: {},
+			systemPromptOptions: { sections: {} },
 		};
-		const result = await handlers.get("before_agent_start")(event, ctx);
-		assert.match(result.systemPrompt, /rick/i);
-		assert.ok(result.systemPrompt.startsWith("Pi base"));
-		const repeated = await handlers.get("before_agent_start")({ ...event, systemPrompt: result.systemPrompt }, ctx);
-		assert.equal(repeated.systemPrompt, result.systemPrompt);
+		assert.equal(await handlers.get("before_agent_start")(event, ctx), undefined);
+		assert.match(event.systemPromptOptions.sections.mypac_persona, /rick/i);
 	});
 }

@@ -10,12 +10,6 @@ import {
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-	formatSharedAppendSystemPrompt,
-	insertSharedAppendSystemPrompt,
-	loadSharedAppendSystemInstructions,
-	sharedAppendSystemPath,
-} from "../shared-append-system/prompt.ts";
 
 export type SkillIndexEntry = {
 	name: string;
@@ -85,7 +79,8 @@ export function formatUsd(cost: number): string {
 function estimateBranchMessageTokens(ctx: ExtensionCommandContext): number {
 	let total = 0;
 	for (const entry of ctx.sessionManager.getBranch()) {
-		if (entry.type !== "message") continue;
+		// The effective prompt is budgeted separately from conversation messages.
+		if (entry.type !== "message" || entry.message.role === "system") continue;
 		total += estimateMessageTokens(entry.message);
 	}
 	return total;
@@ -267,38 +262,28 @@ function estimateSkillIndexTokensByGroup(skillIndex: SkillIndexEntry[]): {
 	return { packageTokens, globalTokens, projectTokens };
 }
 
-function ensureSharedInstructionsInPrompt(systemPrompt: string, sharedInstructionsPrompt: string): string {
-	return insertSharedAppendSystemPrompt(systemPrompt, sharedInstructionsPrompt);
-}
-
-async function buildSystemBreakdown(
+function buildSystemBreakdown(
 	cwd: string,
 	systemPrompt: string,
 	agentFiles: Array<{ path: string; content: string }>,
 	skillIndex: SkillIndexEntry[],
 	hasReadTool: boolean,
-	sharedAppendSystemContent: string,
-): Promise<{ breakdown: ContextSystemBreakdownData; agentFiles: ContextPathTokens[] }> {
-	const sharedInstructionsPrompt = sharedAppendSystemContent ? formatSharedAppendSystemPrompt(sharedAppendSystemContent) : "";
-	const effectiveSystemPrompt = ensureSharedInstructionsInPrompt(systemPrompt, sharedInstructionsPrompt);
-	const totalTokens = estimateTokens(effectiveSystemPrompt);
+): { breakdown: ContextSystemBreakdownData; agentFiles: ContextPathTokens[] } {
+	const totalTokens = estimateTokens(systemPrompt);
 	const agentFileEntries = agentFiles
 		.map((file) => {
 			const promptBlock = `<project_instructions path="${file.path}">\n${file.content}\n</project_instructions>\n\n`;
-			if (!effectiveSystemPrompt.includes(promptBlock)) return null;
+			if (!systemPrompt.includes(promptBlock)) return null;
 			return {
 				path: shortenPath(file.path, cwd),
 				tokens: estimateTokens(promptBlock),
 			};
 		})
 		.filter((entry): entry is ContextPathTokens => entry !== null);
-	const sharedInstructions =
-		sharedInstructionsPrompt && effectiveSystemPrompt.includes(sharedInstructionsPrompt)
-			? {
-					path: shortenPath(sharedAppendSystemPath, cwd),
-					tokens: estimateTokens(sharedInstructionsPrompt),
-				}
-			: null;
+	const shared = systemPrompt.match(
+		/^<shared_append_system_context>\n[^]*?<shared_append_system_instructions path="([^"\n]+)">\n[^]*?^<\/shared_append_system_context>$/m,
+	);
+	const sharedInstructions = shared ? { path: shortenPath(shared[1], cwd), tokens: estimateTokens(shared[0]) } : null;
 
 	const skillsCatalogPrompt = hasReadTool
 		? formatSkillsForPrompt(
@@ -364,15 +349,12 @@ export async function buildContextViewData(
 	const projectContextFiles = systemPromptOptions?.contextFiles ?? [];
 
 	const activeToolNames = pi.getActiveTools();
-	const baseSystemPrompt = effectiveSystemPrompt ?? ctx.getSystemPrompt();
-	const sharedAppendSystemContent = await loadSharedAppendSystemInstructions();
-	const sharedInstructionsPrompt = sharedAppendSystemContent ? formatSharedAppendSystemPrompt(sharedAppendSystemContent) : "";
-	const systemPrompt = baseSystemPrompt ? ensureSharedInstructionsInPrompt(baseSystemPrompt, sharedInstructionsPrompt) : baseSystemPrompt;
-	const systemPromptTokens = systemPrompt ? estimateTokens(systemPrompt) : 0;
+	const systemPrompt = effectiveSystemPrompt ?? ctx.getSystemPrompt();
 	const systemBreakdownResult = systemPrompt
-		? await buildSystemBreakdown(ctx.cwd, systemPrompt, projectContextFiles, skillIndex, activeToolNames.includes("read"), sharedAppendSystemContent)
+		? buildSystemBreakdown(ctx.cwd, systemPrompt, projectContextFiles, skillIndex, activeToolNames.includes("read"))
 		: null;
 	const systemBreakdown = systemBreakdownResult?.breakdown ?? null;
+	const systemPromptTokens = systemBreakdown?.totalTokens ?? 0;
 	const agentFiles = systemBreakdownResult?.agentFiles ?? [];
 
 	const usage = ctx.getContextUsage();

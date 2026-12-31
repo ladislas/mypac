@@ -15,7 +15,7 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`personas`](../extensions/personas/) | `/persona` | Runtime persona discovery and selection |
 | [`session-breakdown`](../extensions/session-breakdown/) | `/session-breakdown` | Session cost, model, directory, cache, and context statistics |
 | [`session-names`](../extensions/session-names/) | Background behavior | Work-context names for implementation and planning sessions |
-| [`shared-append-system`](../extensions/shared-append-system/) | Background behavior | Shared project instructions appended to the system prompt |
+| [`shared-append-system`](../extensions/shared-append-system/) | Background behavior | Shared guidance, validated workflow root and terse response steering in native Pi sections |
 | [`slidedeck`](../extensions/slidedeck/) | `/pac-slidedeck` | Self-contained HTML presentations saved outside the repository |
 | [`undo`](../extensions/undo/) | `/undo` | Restore the previous user message to the editor |
 | [`uv`](../extensions/uv/) | `tool_call` (Bash) | Redirect Python workflows toward `uv` |
@@ -82,6 +82,10 @@ Prompts are the slash-command entry points you type in Pi.
 | [`/pac-zoom-out`](../prompts/pac-zoom-out.md) | Map an unfamiliar code area |
 
 ## Personas and themes
+
+Pi updates shared guidance, response steering and the active persona independently. Their positions can change; they do not replace Pi's append text or project files. A third-party extension that forces a whole prompt can still hide sections. `/context` reports the base prompt before a run and the captured effective prompt afterward.
+
+Pi may retain old package paths and personas alongside updates or removals in session history. Only current shared guidance authorizes workflow paths. When several copies are installed, the copy matching Pi's selected prompts and linked skills supplies the root. If ownership is unclear, stop and ask.
 
 - [`personas/rick.md`](../personas/rick.md) provides the initial runtime persona.
 - [`themes/`](../themes/) contains Gruvbox Dark, Night Owl, and Nord themes.

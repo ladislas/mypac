@@ -44,6 +44,8 @@ test("reports Pi-provided context files with their prompt token attribution", as
 		{ cwd, contextFiles },
 	);
 
+	assert.equal(data.systemBreakdown.totalTokens, estimateTokens(systemPrompt));
+	assert.equal(data.systemBreakdown.sharedInstructions, null);
 	assert.deepEqual(
 		data.agentFiles,
 		contextFiles.map((file) => ({
@@ -51,4 +53,14 @@ test("reports Pi-provided context files with their prompt token attribution", as
 			tokens: estimateTokens(formatContextBlock(file)),
 		})),
 	);
+});
+
+test("replayed system sections are not counted again as conversation", async () => {
+	const ctx = createContext("/tmp", "Base");
+	ctx.getContextUsage = () => ({ tokens: 100, contextWindow: 1000 });
+	ctx.sessionManager.getBranch = () => [
+		{ type: "message", message: { role: "system", content: "", sections: { preamble: "Base" } } },
+	];
+	const { usage } = await buildContextViewData(createPi(), ctx, [], new Set());
+	assert.equal(usage.usedTokens, estimateTokens("Base"));
 });
