@@ -6,10 +6,11 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 
 | Extension | Surface | What it adds |
 | --- | --- | --- |
+| [`codex`](../extensions/codex/) | `/codex` (opt-in: `MYPAC_MANAGED_CODEX=1`) | Manage named Codex accounts, repository and global defaults, and session overrides. See [requirements](integrations.md#managed-codex-accounts-opt-in) and [limits](integrations.md#coverage-and-limits). |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
 | [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
 | [`headroom`](../extensions/headroom/) | `/headroom` | Optional local Headroom proxy lifecycle and status |
-| [`notify`](../extensions/notify/) | `/notify-test`, background behavior | Terminal notifications when Pi is ready for input |
+| [`notify`](../extensions/notify/) | `/notify-test`, background behavior | Terminal notifications with [assistant text previews](#notification-previews) |
 | [`pac-setup-workflows`](../extensions/pac-setup-workflows/) | `/pac-setup-workflows` | GitHub workflow label inspection and setup |
 | [`personas`](../extensions/personas/) | `/persona` | Runtime persona discovery and selection |
 | [`session-breakdown`](../extensions/session-breakdown/) | `/session-breakdown` | Session cost, model, directory, cache, and context statistics |
@@ -20,6 +21,12 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`uv`](../extensions/uv/) | `tool_call` (Bash) | Redirect Python workflows toward `uv` |
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree`, `/pac-lwot-worktree` | Open issue, PR, scratch, and resumed Pi workspaces in iTerm; optionally submit `/pac-lwot` on launch |
+
+### Notification previews
+
+When a turn settles in the TUI, `notify` sends the terminal up to 200 characters of the latest nonempty assistant text. If there’s no preview, it sends “Ready for input”. `/notify-test` sends a fixed test message, not conversation text.
+
+Your terminal and OS notification settings determine whether previews appear in desktop banners or on the lock screen. To keep assistant text out of notifications, run `pi config`, disable `notify` under mypac’s extensions, and restart Pi. Use `pi config --local` for a project-only override.
 
 ## Skills
 
