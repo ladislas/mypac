@@ -1,6 +1,9 @@
 # uv command guidance
 
-The extension wraps Pi's `bash` tool with two layers:
+The extension checks Pi's native `bash` calls in a `tool_call` handler. Pi runs
+its configured shell and `shellCommandPrefix` first, then the shim PATH export,
+then the original command. Only the tool's command is parsed, not the configured
+prefix.
 
 - PATH shims reject `pip`, `pip3`, and `poetry`, and route bare `python`/`python3`
   through uv. Python shims reject interpreter module options for `pip`, `venv`,
@@ -43,7 +46,7 @@ arguments such as `env /explicit/path/python -m pip`. Bundled Python option
 clusters such as `-Impip` are outside static module-option recognition. PATH
 shims still apply when those forms ultimately resolve a bare intercepted name,
 but explicit paths or PATH changes can bypass them. Other Python executable
-names (such as `python2` or `pypy`) and tools other than Pi's wrapped `bash` are
+names (such as `python2` or `pypy`) and tools other than Pi's native `bash` are
 outside this boundary.
 
 Disable the uv extension through `pi config` when a workflow intentionally

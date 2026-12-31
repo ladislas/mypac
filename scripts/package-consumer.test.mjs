@@ -124,14 +124,19 @@ test("installed authoring skills load with bundled references", async () => {
 	assert.match(promptMechanics, /\.\.\/pac-writing-for-agents\/SKILL\.md/);
 });
 
-test("installed uv wrapper loads its packaged Bash parser before execution", async () => {
-	const loader = await createLoader(installedPackageDir);
+test("installed uv hook loads its parser and quotes the shim directory", async () => {
+	const packageDir = await copyInstalledPackage("uv's $HOME");
+	const loader = await createLoader(packageDir);
 	const extension = loader.getExtensions().extensions.find((entry) => path.basename(path.dirname(entry.path)) === "uv");
-	const bash = extension.tools.get("bash").definition;
-	const result = await bash.execute("consumer-data", { command: "cat <<'ONE' <<'TWO'\npython -m pip\nONE\npip install example\nTWO" });
-	assert.equal(result.isError, undefined);
-	assert.match(result.content[0].text, /pip install example/);
-	await assert.rejects(bash.execute("consumer-blocked", { command: ".venv/bin/python -m pip" }), /python -m pip.*is disabled/);
+	const [check] = extension.handlers.get("tool_call");
+	const input = { command: "command -v pip\ncat <<'ONE' <<'TWO'\npython -m pip\nONE\npip install example\nTWO" };
+	await check({ type: "tool_call", toolName: "bash", input });
+	const result = await pi.createBashTool(consumerDir).execute("consumer-data", input);
+	const shim = path.join(path.dirname(extension.path), "intercepted-commands", "pip");
+	assert.equal(result.content[0].text, `${await realpath(shim)}\npip install example\n`);
+	const blocked = await check({ type: "tool_call", toolName: "bash", input: { command: ".venv/bin/python -m pip" } });
+	assert.equal(blocked.block, true);
+	assert.match(blocked.reason, /python -m pip.*is disabled/);
 });
 
 test("consumer resources reload from the installed package", async () => {
