@@ -575,6 +575,65 @@ test("retained diff covers committed, uncommitted, mixed, untracked, and no-chan
   }
 });
 
+for (const mode of ["index", "directory", "injected"]) {
+  test(`evaluation ignores caller Git overrides: ${mode}`, async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "pac-eval-git-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const caller = join(directory, "caller");
+    const source = join(directory, "source");
+    await initializeRepository(source);
+    // Keep the staged blob readable from the clone so evidence capture reaches git reset.
+    await writeFile(join(source, "README.md"), "staged\n");
+    await execFileAsync("git", ["commit", "-qam", "earlier version"], { cwd: source });
+    await execFileAsync("git", ["revert", "--no-edit", "HEAD"], { cwd: source });
+    await initializeRepository(caller);
+    const git = async (...args) => (await execFileAsync("git", args, { cwd: caller })).stdout;
+    await git("remote", "add", "origin", source);
+    await git("commit", "--allow-empty", "-qm", "caller only");
+    const file = join(caller, "README.md");
+    await writeFile(file, "staged\n");
+    await git("add", "README.md");
+    await writeFile(file, "working\n");
+    const index = join(caller, ".git", "index");
+    const snapshot = async () => ({
+      staged: await git("show", ":README.md"),
+      index: await readFile(index),
+      working: await readFile(file, "utf8"),
+      refs: await git("show-ref"),
+      remotes: await git("remote", "-v"),
+    });
+    const before = await snapshot();
+    const fakePi = join(directory, "fake-pi.mjs");
+    await writeFakePi(fakePi);
+    const manifest = validManifest(source, join(directory, "output"));
+    manifest.profiles = [manifest.profiles[0]];
+    manifest.scenarios[0].artifacts = [];
+    manifest.scenarios[0].verify = [{ command: "git", args: ["ls-files", "--error-unmatch", "staged.txt"] }];
+
+    const overrides = mode === "index" ? { GIT_INDEX_FILE: index } : {
+      GIT_DIR: join(caller, ".git"), GIT_WORK_TREE: caller,
+    };
+    const previous = process.env;
+    try {
+      if (mode !== "injected") process.env = { ...previous, ...overrides };
+      const { results: [result] } = await runEvaluation(manifest, {
+        piCommand: { command: process.execPath, leadingArgs: [fakePi] },
+        environment: {
+          EVIDENCE_MODE: "uncommitted-only",
+          ...(mode === "injected" ? { ...overrides, GIT_INDEX_FILE: index, FAKE_FAILURE: "1" } : {}),
+        },
+      });
+      assert.equal(result.status, mode === "injected" ? "child_failed" : "passed");
+      assert.equal(result.verification[0].status, "passed");
+      assert.deepEqual(result.git.changedFiles, ["README.md", "staged.txt"]);
+      assert.match(result.git.status, /^A  staged\.txt$/m);
+    } finally {
+      process.env = previous;
+      assert.deepEqual(await snapshot(), before);
+    }
+  });
+}
+
 test("Git evidence capture failures produce a runner error instead of an empty diff", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pac-eval-capture-failure-"));
   const repository = join(directory, "source");

@@ -360,6 +360,34 @@ export function buildPiInvocation(
   return { command: process.execPath, args };
 }
 
+// git rev-parse --local-env-vars, plus the indexed config entries paired with GIT_CONFIG_COUNT.
+function withoutGitOverrides(environment: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = { ...environment };
+  for (const name of [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+  ]) {
+    delete env[name];
+  }
+  for (const name of Object.keys(env)) {
+    if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(name)) delete env[name];
+  }
+  return env;
+}
+
 export function runProcess(
   command: string,
   args: string[],
@@ -375,7 +403,7 @@ export function runProcess(
     let exitResult: { exitCode: number | null; signal: NodeJS.Signals | null } | undefined;
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env,
+      env: withoutGitOverrides(options.env),
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
