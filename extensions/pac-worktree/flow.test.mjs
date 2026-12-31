@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -374,17 +374,24 @@ test("identical explicit retries can each submit once, in either order", async (
 
 const submissionFile = (id) => join(tmpdir(), `pac-worktree-${process.getuid()}`, id);
 
-test("unclaimed launches expire at five minutes; cleanup preserves later pending launches", async (t) => {
+test("legacy handoffs cannot submit but expire alongside current handoffs without disturbing pending work", async (t) => {
 	const h = setup();
 	h.ctx.cwd = isolatedWorkspace(t);
 	let now = Date.now();
 	t.mock.method(Date, "now", () => now);
 	const create = () => createSubmission(h.ctx.cwd, `/pac-lwot ${pr}`);
 	const expired = create(), interrupted = create(), lastChance = create();
+	const legacy = create();
+	const record = JSON.parse(readFileSync(submissionFile(legacy), "utf8"));
+	delete record.policy;
+	writeFileSync(submissionFile(legacy), JSON.stringify(record));
+	await startup(h, legacy);
+	assert.deepEqual(h.sent, []);
 	const claimed = `${submissionFile(interrupted)}.claimed`;
 	renameSync(submissionFile(interrupted), claimed);
 	now += 299_999;
 	const pending = create();
+	assert.ok(existsSync(submissionFile(legacy)));
 	await startup(h, lastChance);
 	assert.equal(h.sent.length, 1);
 	now++;
@@ -393,6 +400,7 @@ test("unclaimed launches expire at five minutes; cleanup preserves later pending
 	create();
 	assert.equal(existsSync(submissionFile(expired)), false);
 	assert.equal(existsSync(claimed), false);
+	assert.equal(existsSync(submissionFile(legacy)), false);
 	await startup(h, pending);
 	assert.equal(h.sent.length, 2);
 });

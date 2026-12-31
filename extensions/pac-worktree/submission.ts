@@ -21,11 +21,11 @@ function directory(workspace: string) {
 	return dir;
 }
 
-function readSubmission(path: string): { workspace: string; prompt: string; expiresAt: number; policy: string | null } | undefined {
+function readSubmission(path: string): { workspace: string; prompt: string; expiresAt: number; policy?: string | null } | undefined {
 	const stat = lstatSync(path);
 	if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077)) return;
 	const data = JSON.parse(readFileSync(path, "utf8"));
-	if (data?.policy !== null && typeof data?.policy !== "string") return;
+	if (data?.policy != null && typeof data.policy !== "string") return;
 	if (Number.isSafeInteger(data?.expiresAt) && typeof data.workspace === "string" && typeof data.prompt === "string") return data;
 }
 
@@ -55,6 +55,8 @@ export function consumeSubmission(id: string, cwd: string, manager: ExtensionCon
 		if (!data || data.workspace !== workspace || !data.prompt.startsWith("/pac-lwot ")) return;
 		const { target } = parseHandoff(data.prompt.slice("/pac-lwot ".length));
 		if (parseGitHubTarget(target)?.kind !== "url") return;
+		// Pre-policy handoffs are eligible for expiry cleanup only.
+		if (data.policy === undefined) return;
 		if (data.policy !== null) {
 			try {
 				if (data.policy !== worktreePolicy(manager, true)) return false;
