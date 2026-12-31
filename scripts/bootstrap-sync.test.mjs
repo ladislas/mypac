@@ -681,6 +681,31 @@ test("sync refreshes PATH between ordered mise declarations", (t) => {
 	assert.match(readFileSync(fixture.log, "utf8"), /mise\tuse\t--global\tpipx:headroom-ai\[extras=all,uvx_args=--python=3\.13\]@0\.46\.0/);
 });
 
+test("sync verifies exact pins and checkout paths in native output", (t) => {
+	const fixture = createSyncFixture(t, " with spaces");
+	installSyncCommands(fixture);
+	loggingCommand(fixture, "wt", 'echo "wt v0.75.0"');
+
+	function verify(gh, search, checkout) {
+		loggingCommand(fixture, "gh", `echo "gh version ${gh} (2026-08-20)"
+			echo "https://github.com/cli/cli/releases/tag/v2.98.0"`);
+		loggingCommand(fixture, "pi", `if [[ "$1" == list ]]; then
+			printf '%s\\n' 'User packages:' '  npm:pi-agent-browser-native@0.5.0' \
+				'  npm:pi-codex-search@${search}' '  npm:@injaneity/pi-computer-use@0.5.1 (filtered)' \
+				'  ../../dev/mypac' '    ${checkout}'
+		fi`);
+		return runSync(fixture, "verify");
+	}
+
+	const exact = verify("2.98.0", "0.1.6", fixture.root);
+	assert.equal(exact.status, 0, exact.stderr);
+	assert.equal(verify("2.98.0-rc.1", "0.1.6", fixture.root).status, 1);
+	assert.equal(verify("2.98.1", "0.1.6", fixture.root).status, 1);
+	assert.equal(verify("2.98.0", "0.1.60", fixture.root).status, 1);
+	assert.equal(verify("2.98.0", "0.1.7", fixture.root).status, 1);
+	assert.equal(verify("2.98.0", "0.1.6", `${fixture.root}-other`).status, 1);
+});
+
 test("sync applies a changed checked-in version and remains safe to rerun", (t) => {
 	const fixture = createSyncFixture(t);
 	const desiredState = join(fixture.root, ".mise", "global-environment");
