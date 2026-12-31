@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { worktreePolicy } from "../codex/boundary.ts";
 import { parseGitHubTarget } from "./helpers.ts";
 import { parseHandoff } from "./sessions.ts";
 
@@ -19,14 +21,15 @@ function directory(workspace: string) {
 	return dir;
 }
 
-function readSubmission(path: string): { workspace: string; prompt: string; expiresAt: number } | undefined {
+function readSubmission(path: string): { workspace: string; prompt: string; expiresAt: number; policy?: string | null } | undefined {
 	const stat = lstatSync(path);
 	if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077)) return;
 	const data = JSON.parse(readFileSync(path, "utf8"));
+	if (data?.policy != null && typeof data.policy !== "string") return;
 	if (Number.isSafeInteger(data?.expiresAt) && typeof data.workspace === "string" && typeof data.prompt === "string") return data;
 }
 
-export function createSubmission(workspace: string, prompt: string): string {
+export function createSubmission(workspace: string, prompt: string, manager: ExtensionContext["sessionManager"]): string {
 	const cwd = realpathSync(workspace);
 	const dir = directory(cwd);
 	for (const name of readdirSync(dir)) {
@@ -38,12 +41,12 @@ export function createSubmission(workspace: string, prompt: string): string {
 		} catch { /* Another process may be writing or consuming this file. */ }
 	}
 	const id = randomUUID();
-	const data = { workspace: cwd, prompt, expiresAt: Date.now() + lifetime };
+	const data = { workspace: cwd, prompt, policy: worktreePolicy(manager), expiresAt: Date.now() + lifetime };
 	writeFileSync(join(dir, id), JSON.stringify(data), { flag: "wx", mode: 0o600 });
 	return id;
 }
 
-export function consumeSubmission(id: string, cwd: string): string | undefined {
+export function consumeSubmission(id: string, cwd: string, manager: ExtensionContext["sessionManager"]): string | false | undefined {
 	if (!uuid.test(id)) return;
 	try {
 		const workspace = realpathSync(cwd);
@@ -52,6 +55,13 @@ export function consumeSubmission(id: string, cwd: string): string | undefined {
 		if (!data || data.workspace !== workspace || !data.prompt.startsWith("/pac-lwot ")) return;
 		const { target } = parseHandoff(data.prompt.slice("/pac-lwot ".length));
 		if (parseGitHubTarget(target)?.kind !== "url") return;
+		// Pre-policy handoffs are eligible for expiry cleanup only.
+		if (data.policy === undefined) return;
+		if (data.policy !== null) {
+			try {
+				if (data.policy !== worktreePolicy(manager, true)) return false;
+			} catch { return false; }
+		}
 		const remaining = data.expiresAt - Date.now();
 		if (remaining <= 0 || remaining > lifetime) return;
 		// Concurrent unlinks can both report success on macOS. Rename elects one sender.

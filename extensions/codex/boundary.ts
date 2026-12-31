@@ -9,6 +9,7 @@ export const codex = "openai-codex";
 export const recovery = "Open Pi interactively and run /codex select before submitting work";
 export interface Gate {
 	handle?: Handle;
+	policyStore(): string | undefined;
 	provider: Provider;
 	interactive: boolean;
 	blocked?: string;
@@ -18,6 +19,7 @@ export interface Gate {
 interface Boundary {
 	session: AgentSession;
 	gate?: Gate;
+	ready?: () => boolean;
 	ordinaryWork: number;
 }
 
@@ -36,6 +38,17 @@ export function additionalIdle({ session, ordinaryWork }: Boundary) {
 const key = Symbol.for("mypac.codex.boundaries");
 type ReadonlySessionManager = ExtensionContext["sessionManager"];
 type Binding = AgentSession["bindExtensions"] & { [key]?: WeakMap<ReadonlySessionManager, Boundary> };
+export function worktreePolicy(manager: ReadonlySessionManager, dispatch = false) {
+	const bind: Binding = AgentSession.prototype.bindExtensions;
+	const boundary = bind[key]?.get(manager);
+	if (!boundary && process.env.MYPAC_MANAGED_CODEX !== "1") return null;
+	const store = boundary?.gate?.policyStore();
+	if (!store || (dispatch && !boundary?.ready?.())) {
+		throw new Error("Managed Codex unavailable. Reopen Pi with the original profile and run /codex select.");
+	}
+	return store;
+}
+
 export function installBoundary() {
 	const original: Binding = AgentSession.prototype.bindExtensions;
 	if (original[key]) return original[key];
@@ -79,6 +92,7 @@ function protect(boundary: Boundary) {
 		}
 		return gate.handle;
 	}
+	boundary.ready = () => session.model?.provider === codex && !!requireHandle().verified();
 	function other(model: Model<Api> | undefined) {
 		return model && model.provider !== codex && model.api !== "openai-codex-responses" && boundary.gate?.allowsOther();
 	}

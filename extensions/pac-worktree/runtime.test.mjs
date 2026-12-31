@@ -18,6 +18,8 @@ const extension = fileURLToPath(new URL("./index.ts", import.meta.url));
 const actualTemplate = fileURLToPath(new URL("../../prompts/pac-lwot.md", import.meta.url));
 const url = "https://github.com/ladislas/mypac/pull/551";
 const posixQuote = (value) => `'${value.replaceAll("'", `'"'"'`)}'`;
+// The disposable launcher has no managed account extension.
+delete process.env.MYPAC_MANAGED_CODEX;
 const gui = process.env.PAC_WORKTREE_TEST_ITERM === "1";
 const windows = () => execFileSync("/usr/bin/osascript", ["-e", 'tell application "iTerm2" to get id of every window'], { encoding: "utf8" }).trim().split(/,\s*/).sort();
 

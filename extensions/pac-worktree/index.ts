@@ -27,9 +27,11 @@ export default function pacWorktreeExtension(pi: ExtensionAPI): void {
 			const available = pi.getCommands().filter(({ name }) => name === "pac-lwot");
 			const fresh = !ctx.sessionManager.getBranch().some(({ type }) => type === "message");
 			const eligible = fresh && available.length === 1 && available[0].source === "prompt";
-			const prompt = eligible && id && legacy === undefined ? consumeSubmission(id, ctx.cwd) : undefined;
+			const prompt = eligible && id && legacy === undefined ? consumeSubmission(id, ctx.cwd, ctx.sessionManager) : undefined;
 			if (!prompt) {
-				worktreeProgress(pi, ctx).finish("error", "One-go launch stopped", "Expected an unused, unexpired handoff for this workspace and a fresh session with one /pac-lwot prompt template. Nothing was submitted.");
+				worktreeProgress(pi, ctx).finish("error", "One-go launch stopped", prompt === false
+					? "Nothing was submitted. Reopen this workspace with MYPAC_MANAGED_CODEX=1, the original Pi profile and a Codex model. Run /codex select, then submit /pac-lwot manually."
+					: "Expected an unused, unexpired handoff for this workspace and a fresh session with one /pac-lwot prompt template. Nothing was submitted.");
 				return;
 			}
 			pi.sendUserMessage(prompt, { expandPromptTemplates: true });
@@ -172,7 +174,7 @@ async function openWorkspace(pi: ExtensionAPI, ctx: ExtensionCommandContext, pro
 	const launch: Launch = {
 		mode,
 		draft: workspace.created ? target?.draft : undefined,
-		submit: target?.submit ? { id: createSubmission(workspace.path, target.submit), extension: fileURLToPath(import.meta.url) } : undefined,
+		submit: target?.submit ? { id: createSubmission(workspace.path, target.submit, ctx.sessionManager), extension: fileURLToPath(import.meta.url) } : undefined,
 	};
 	progress.step("Open Pi in iTerm");
 	const launched = await launchPi(pi, workspace.path, launch);

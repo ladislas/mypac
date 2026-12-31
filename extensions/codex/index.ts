@@ -17,6 +17,7 @@ export default function (pi: ExtensionAPI) {
 	const gate: Gate = {
 		provider, interactive: false,
 		blocked: recovery,
+		policyStore: () => pending || retired ? undefined : accounts?.policyStore(),
 		changed() { if (!retired) pi.events.emit("mypac:codex-changed", undefined); },
 		allowsOther() {
 			if (retired || pending || (gate.blocked && !ordinaryOnly) || !accounts) return false;
