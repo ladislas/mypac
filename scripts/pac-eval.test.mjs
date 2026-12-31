@@ -3,7 +3,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { access, copyFile, mkdtemp, mkdir, readdir, readFile, realpath, rm, stat, symlink, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -490,7 +490,8 @@ test("CLI finishes the matrix and publishes evidence before signaling failure", 
   await copyFile(new URL("./pac-eval.ts", import.meta.url), cli);
   await symlink(new URL("../lib", import.meta.url), join(directory, "lib"));
   await mkdir(join(pi, "dist", "bundle"), { recursive: true });
-  await writeFile(join(pi, "package.json"), JSON.stringify({ type: "module", version: PINNED_PI_VERSION }));
+  await writeFile(join(pi, "package.json"), JSON.stringify({ type: "module", version: PINNED_PI_VERSION, exports: "./index.js" }));
+  await symlink(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent")), join(pi, "index.js"));
   await writeFakePi(join(pi, "dist", "bundle", "cli.js"));
 
   for (const [mode, expected, code] of [
@@ -777,14 +778,14 @@ for (const mode of ["success", "partial setup", "result write"]) {
   });
 }
 
-test("execution isolates the checkout, verifies externally, and retains normalized evidence", async () => {
+test("execution isolates the checkout, verifies externally, and retains normalized evidence", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "pac-eval-run-"));
   const repository = join(directory, "source");
   const baseSha = await initializeRepository(repository);
   const fakePi = join(directory, "fake-pi.mjs");
   await writeFakePi(fakePi);
-  const agentDirectory = join(directory, "maintainer-agent");
-  await mkdir(agentDirectory);
+  const agentDirectory = join(directory, ".pi", "agent");
+  await mkdir(agentDirectory, { recursive: true });
   await writeFile(join(agentDirectory, "auth.json"), "{}\n");
   const manifest = validManifest(repository, join(directory, "eval-output"));
   manifest.profiles = [manifest.profiles[0]];
@@ -809,9 +810,27 @@ test("execution isolates the checkout, verifies externally, and retains normaliz
   };
   await assert.rejects(runEvaluation(manifest, dependencies), /repository.*Codex/i);
   await assert.rejects(access(manifest.outputDirectory), { code: "ENOENT" });
+  const linked = join(directory, "linked");
+  await execFileAsync("git", ["worktree", "add", "--detach", linked], { cwd: repository });
+  for (const key of ["HOME", "PI_CODING_AGENT_DIR"]) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  process.env.HOME = directory;
+  const defaults = { piCommand: dependencies.piCommand, environment: dependencies.environment };
+  const linkedManifest = { ...manifest, repository: { ...manifest.repository, path: linked } };
+  for (const profile of [undefined, agentDirectory, relative(process.cwd(), agentDirectory), "~/.pi/agent"]) {
+    if (profile === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = profile;
+    await assert.rejects(runEvaluation(linkedManifest, defaults), /repository.*Codex/i, String(profile));
+    await assert.rejects(access(manifest.outputDirectory), { code: "ENOENT" });
+  }
   await accounts.setDefault(repository, null);
   accounts.close();
-  const { results } = await runEvaluation(manifest, dependencies);
+  const { results } = await runEvaluation(manifest, defaults);
   const result = results[0];
 
   assert.equal(result.status, "passed");
