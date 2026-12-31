@@ -6,7 +6,6 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 
 | Extension | Surface | What it adds |
 | --- | --- | --- |
-| [`compact-verification-output`](../extensions/compact-verification-output/) | `bash` tool results | Compact routine verification output while retaining failure details |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
 | [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
 | [`headroom`](../extensions/headroom/) | `/headroom` | Optional local Headroom proxy lifecycle and status |

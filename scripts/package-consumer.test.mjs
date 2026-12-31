@@ -12,7 +12,7 @@ const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const sourcePackageJson = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
 const hostDependencies = sourcePackageJson.peerDependencies;
 const expectedExtensions = [
-	"codex", "compact-verification-output", "context", "footer", "headroom", "notify",
+	"codex", "context", "footer", "headroom", "notify",
 	"pac-setup-workflows", "pac-worktree", "personas", "session-breakdown", "session-names", "shared-append-system",
 	"slidedeck", "undo", "uv", "whimsical",
 ];

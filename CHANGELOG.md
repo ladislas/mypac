@@ -107,6 +107,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Removed
 
+- Remove `compact-verification-output`. Pi now shows its native `npm run check:pi-compatibility` output instead of replacing some successful runs with a pass count. ([#637](https://github.com/ladislas/mypac/issues/637))
+
 - Drop the unused direct `diff` dependency. Pi still brings it in transitively. ([#599](https://github.com/ladislas/mypac/issues/599))
 
 - Remove the unsupported `pac-eval` and `pac-setup-workflows` npm binaries. Both tools still run [from a checkout](docs/development.md#tooling). ([#597](https://github.com/ladislas/mypac/issues/597))
