@@ -1,7 +1,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -190,6 +190,72 @@ test("installed prompts use Pi defaults and explicit argument expansion", async 
 	assert.ok(expandPromptTemplate(`/pac-llat "${audit}"`, prompts).endsWith(`**Provided arguments**: ${audit}`));
 	assert.match(expandPromptTemplate("/pac-deep-read long strategy memo", prompts), /\*\*Provided arguments\*\*: long strategy memo$/);
 	assert.equal(expandPromptTemplate("/pac-lwot issue 329", []), "/pac-lwot issue 329");
+});
+
+test("installed workflow guidance follows Pi's selected package across reloads", async (t) => {
+	const cwd = path.join(fixtureRoot, "unrelated");
+	const agentDir = path.join(fixtureRoot, "workflow-agent");
+	await mkdir(cwd);
+	await mkdir(agentDir);
+	const other = await copyInstalledPackage("other-mypac");
+	const alias = path.join(fixtureRoot, "linked-mypac");
+	await symlink(installedPackageDir, alias, "dir");
+	const pkg = (source, filters = {}) => ({ source, extensions: ["extensions/shared-append-system/index.ts"], ...filters });
+	const configure = (packages) => writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ packages }));
+	await configure([pkg(alias), pkg(other)]);
+	const { session } = await pi.createAgentSession({ cwd, agentDir, sessionManager: pi.SessionManager.inMemory(cwd) });
+	t.after(() => session.dispose());
+	await session.bindExtensions({ mode: "print" });
+	const core = path.join(consumerDir, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "core");
+	const { buildSystemPrompt } = await import(pathToFileURL(path.join(core, "system-prompt.js")));
+	const { expandPromptTemplate } = await import(pathToFileURL(path.join(core, "prompt-templates.js")));
+	async function roots(packages) {
+		if (packages) {
+			await configure(packages);
+			await session.reload();
+		}
+		const { systemPromptOptions } = await session.extensionRunner.emitBeforeAgentStart(
+			{ messageType: "user", prompt: "test" }, { skills: session.resourceLoader.getSkills().skills, cwd },
+		);
+		return [...buildSystemPrompt(systemPromptOptions).matchAll(/^MYPAC_PACKAGE_ROOT: (.+)$/gm)].map((m) => m[1]);
+	}
+
+	const [root, ...duplicates] = await roots();
+	assert.deepEqual(duplicates, []);
+	assert.ok(root && path.isAbsolute(root), "expected an absolute workflow root");
+	assert.equal(await realpath(root), await realpath(installedPackageDir));
+	const read = pi.createReadTool(cwd);
+	const input = "First line\n  second line";
+	const hidden = session.resourceLoader.getSkills().skills.filter((skill) => skill.disableModelInvocation);
+	assert.equal(hidden.length, 6);
+	for (const name of [...hidden.map((skill) => skill.name), "pac-llat"]) {
+		const prompt = expandPromptTemplate(`/${name} "${input}"`, session.promptTemplates);
+		assert.ok(prompt.endsWith(`**Provided arguments**: ${input}`));
+		const targets = [...prompt.matchAll(/`MYPAC_PACKAGE_ROOT\/(skills\/[\w-]+\/SKILL\.md)`/g)].map((m) => m[1]);
+		const expected = name === "pac-llat" ? hidden.filter((s) => s.name !== "pac-session-review") : [{ name }];
+		assert.deepEqual(targets.sort(), expected.map((s) => `skills/${s.name}/SKILL.md`).sort());
+		// Exercise the symbolic reference as instructed; this does not measure model compliance.
+		for (const target of targets) {
+			await mkdir(path.dirname(path.join(cwd, target)), { recursive: true });
+			await writeFile(path.join(cwd, target), "Wrong workflow");
+			assert.equal((await read.execute("local", { path: target })).content[0].text, "Wrong workflow");
+			const installed = await read.execute("installed", { path: path.join(root, target) });
+			assert.equal(installed.content[0].text, await readFile(path.join(repoRoot, target), "utf8"));
+		}
+	}
+
+	assert.deepEqual(await roots([pkg(alias, { extensions: [] }), pkg(other)]), [], "foreign extension");
+	assert.deepEqual(await roots([pkg(alias, { skills: [] }), pkg(other)]), [], "foreign skills");
+	assert.deepEqual(await roots([
+		pkg(alias, { prompts: ["prompts/pac-explore.md"], skills: [], extensions: [] }),
+		pkg(other, { skills: ["skills/pac-grill-me"] }),
+	]), [], "a filtered skill must not hide a foreign prompt owner");
+	assert.deepEqual(await roots([pkg(other, { extensions: [] })]), [], "no guidance extension");
+	const filtered = await roots([
+		pkg(other, { prompts: ["prompts/pac-explore.md"], skills: ["skills/pac-explore"] }),
+		pkg(alias, { prompts: [], skills: ["skills/pac-grill-me"] }),
+	]);
+	assert.deepEqual(await Promise.all(filtered.map((p) => realpath(p))), [await realpath(other)]);
 });
 
 test("installed persona and append-system resources compose into the system prompt", async () => {

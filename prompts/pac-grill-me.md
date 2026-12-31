@@ -3,6 +3,6 @@ description: "Enter relentless interview mode to stress-test a plan or design, o
 argument-hint: "[plan, design, or topic to be grilled on]"
 ---
 
-Read and follow `skills/pac-grill-me/SKILL.md`.
+If `MYPAC_PACKAGE_ROOT` is missing or ambiguous in shared guidance, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-grill-me/SKILL.md`.
 
 **Provided arguments**: $@

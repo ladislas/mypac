@@ -3,6 +3,6 @@ description: "Synthesize current context into a structured PRD draft or publisha
 argument-hint: "[GitHub issue/PR | local draft path | free text]"
 ---
 
-Read and follow `skills/pac-to-prd/SKILL.md`.
+If `MYPAC_PACKAGE_ROOT` is missing or ambiguous in shared guidance, stop and ask. Read and follow `MYPAC_PACKAGE_ROOT/skills/pac-to-prd/SKILL.md`.
 
 **Provided arguments**: $@

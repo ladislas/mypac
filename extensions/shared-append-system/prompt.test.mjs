@@ -96,6 +96,7 @@ test("appendVerbositySteeringPrompt is idempotent", () => {
 test("shared append-system extension inserts shared instructions before append-system prompt", async () => {
 	const handlers = new Map();
 	const pi = {
+		getCommands: () => [],
 		on(event, handler) {
 			handlers.set(event, handler);
 		},
@@ -125,6 +126,7 @@ test("shared append-system extension inserts shared instructions before append-s
 test("shared instructions survive custom-message runs without a user prompt", async () => {
 	const handlers = new Map();
 	sharedAppendSystemExtension({
+		getCommands: () => [],
 		on(event, handler) { handlers.set(event, handler); },
 	});
 	await handlers.get("session_start")();
@@ -145,6 +147,7 @@ test("shared instructions survive custom-message runs without a user prompt", as
 test("shared append-system extension tolerates missing system prompt options", async () => {
 	const handlers = new Map();
 	sharedAppendSystemExtension({
+		getCommands: () => [],
 		on(event, handler) {
 			handlers.set(event, handler);
 		},

@@ -4,17 +4,19 @@ import {
 	formatSharedAppendSystemPrompt,
 	insertSharedAppendSystemPrompt,
 	loadSharedAppendSystemInstructions,
+	workflowRootGuidance,
 } from "./prompt.ts";
 
 export default function sharedAppendSystemExtension(pi: ExtensionAPI) {
-	let sharedAppendSystemInstructions = "";
+	let sharedAppendSystemPrompt = "";
 
 	pi.on("session_start", async () => {
-		sharedAppendSystemInstructions = await loadSharedAppendSystemInstructions();
+		const instructions = await loadSharedAppendSystemInstructions();
+		const guidance = await workflowRootGuidance(pi.getCommands());
+		sharedAppendSystemPrompt = formatSharedAppendSystemPrompt(instructions, guidance);
 	});
 
 	pi.on("before_agent_start", async (event) => {
-		const sharedAppendSystemPrompt = formatSharedAppendSystemPrompt(sharedAppendSystemInstructions);
 		const systemPrompt = insertSharedAppendSystemPrompt(
 			event.systemPrompt,
 			sharedAppendSystemPrompt,
