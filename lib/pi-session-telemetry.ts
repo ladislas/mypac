@@ -30,6 +30,7 @@ export interface ParsedPiSessionTelemetry {
 	firstUserText: string | null;
 	messages: number;
 	assistantTurns: number;
+	assistantFailure?: "error" | "aborted";
 	tokens: number;
 	totalCost: number;
 	reportedCost: number;
@@ -366,7 +367,11 @@ export function parsePiSessionLine(state: PiSessionParseState, line: string): vo
 	const key = modelKeyFromFields(fields.provider, fields.model, fields.modelId) ?? state.currentModel ?? "unknown";
 	if (typeof entry.id === "string") state.entryModels.set(entry.id, key);
 	state.messages += 1;
-	if (role === "assistant") state.assistantTurns += 1;
+	if (role === "assistant") {
+		state.assistantTurns += 1;
+		const reason = entry.message?.stopReason ?? entry.stopReason;
+		state.assistantFailure = reason === "error" || reason === "aborted" ? reason : undefined;
+	}
 	state.modelsUsed.add(key);
 	addToMap(state.messagesByModel, key, 1);
 	if (role === "assistant" && key !== "unknown") {
