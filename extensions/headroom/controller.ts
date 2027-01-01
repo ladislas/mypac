@@ -9,14 +9,26 @@ export type Endpoint = Readonly<{ url: string; pid: number; generation: string; 
 const conflict = "Shared Headroom configuration differs. Run /headroom stop --shared then /headroom wrap with the desired settings.";
 
 export function controller(host = launchAgent(), timeout = 60_000) {
-	async function settings(options: Partial<Settings>, previous?: Definition): Promise<Settings> {
+	async function settings(options: Partial<Settings>, disabled: boolean, previous?: Definition): Promise<Settings> {
 		const port = options.port ?? previous?.port ?? 8787;
 		const mode = options.mode ?? previous?.mode ?? "token";
 		if (!Number.isInteger(port) || port < 1 || port > 65535 || !["cache", "token"].includes(mode)) throw Error("Invalid Headroom settings");
-		const binary = options.binary === undefined && previous ? previous.binary : await host.resolve(options.binary);
+		// Legacy definitions cannot distinguish a manual pin from a mise path.
+		let binarySource: Settings["binarySource"] = previous ? previous.binarySource ?? "pinned" : "mise";
+		if (options.binary !== undefined) binarySource = options.binary === "headroom" ? "mise" : "pinned";
+		let binary: string;
+		if (previous && options.binary === undefined && (!disabled || binarySource === "pinned")) {
+			binary = previous.binary;
+		} else {
+			try { binary = await host.resolve(options.binary); }
+			catch (error) {
+				if (binarySource !== "mise") throw error;
+				throw Error(`Cannot resolve Headroom via mise. Run ./scripts/install.sh, restart Pi and retry /headroom wrap: ${error}`);
+			}
+		}
 		const tools = options.exclusions ?? previous?.exclusions ?? [];
 		const extras = tools.map(t => t.trim().toLowerCase()).filter(t => t && !host.builtins.includes(t));
-		return { port, mode, binary, exclusions: [...new Set(["bash", ...extras])].sort() };
+		return { port, mode, binary, binarySource, exclusions: [...new Set(["bash", ...extras])].sort() };
 	}
 
 	async function verify(def: Definition): Promise<Endpoint | undefined> {
@@ -65,8 +77,8 @@ export function controller(host = launchAgent(), timeout = 60_000) {
 			let def = await host.read();
 			const loaded = await host.job(def);
 			if (disabled && loaded) throw Error("Disabled job still loaded; complete /headroom stop --shared first");
-			const wanted = await settings(options, def);
-			if (def && !disabled && (!isDeepStrictEqual(def, { ...def, ...wanted }) || !await host.current(def))) throw Error(conflict);
+			const wanted = await settings(options, disabled, def);
+			if (def && !disabled && (!isDeepStrictEqual({ binarySource: "pinned", ...def }, { ...def, ...wanted }) || !await host.current(def))) throw Error(conflict);
 			if (!loaded && await host.listener(wanted.port)) throw Error("Port already in use");
 			// An explicit restart is also the upgrade boundary, even if the
 			// executable was replaced in place at the same path.

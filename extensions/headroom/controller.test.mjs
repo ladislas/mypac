@@ -59,6 +59,62 @@ test("only explicit wrap restores after shared stop; replace and remove while di
 	assert.deepEqual(events, ["bootstrap", "disable", "bootout", "replace", "enable", "bootstrap", "disable", "bootout", "remove"]);
 });
 
+test("only shared restart follows mise across path changes and in-place upgrades", async () => {
+	const { service, host } = fixture();
+	const versions = new Map([["/old", "1"]]);
+	let current = "/old";
+	host.resolve = async () => current;
+	host.publish = (settings, previous) => {
+		const version = versions.get(settings.binary);
+		assert.ok(version, `missing executable: ${settings.binary}`);
+		return host.writeDefinition({ ...settings, version, id: version }, previous);
+	};
+	const original = await service.wrap({ port: 4321, mode: "cache", exclusions: ["extra"] });
+	for (const [path, version] of [["/new", "2"], ["/latest", "3"], ["/latest", "4"]]) {
+		current = path;
+		if (version === "2") {
+			assert.deepEqual(await service.ensure(), original);
+			assert.deepEqual(await service.wrap(), original);
+			assert.deepEqual(await service.inspect(), original);
+		}
+		await service.stop();
+		if (version === "3") versions.delete("/new");
+		versions.set(path, version);
+		const endpoint = await controller(host).wrap();
+		const saved = await host.read();
+		assert.equal(saved.binary, path);
+		assert.equal(endpoint.version, version);
+		assert.equal(saved.port, 4321);
+		assert.equal(saved.mode, "cache");
+		assert.deepEqual(saved.exclusions, ["bash", "extra"]);
+	}
+});
+
+test("failed mise lookup leaves the stopped definition disabled without stale fallback", async () => {
+	const { service, host, events } = fixture();
+	await service.wrap();
+	const previous = await host.read();
+	host.resolve = async () => { throw Error("mise unavailable"); };
+	await service.wrap();
+	await service.stop();
+	await assert.rejects(service.wrap(), /install\.sh.*mise unavailable/);
+	assert.deepEqual(await host.read(), previous);
+	assert.equal(await host.disabled(), true);
+	assert.deepEqual(events, ["bootstrap", "disable", "bootout"]);
+});
+
+test("an absolute path stays pinned even when it matched mise at installation", async () => {
+	const { service, host } = fixture();
+	await service.wrap({ binary: "/bin/headroom" });
+	await service.stop();
+	host.resolve = async () => "/new";
+	await controller(host).wrap();
+	assert.equal((await host.read()).binary, "/bin/headroom");
+	await service.stop();
+	await service.wrap({ binary: "headroom" });
+	assert.equal((await host.read()).binary, "/new");
+});
+
 test("failed bootstrap and unready first start release their definition", async () => {
 	for (const loaded of [false, true]) {
 		const { service, host, events } = fixture();

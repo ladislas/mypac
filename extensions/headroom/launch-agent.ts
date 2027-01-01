@@ -6,7 +6,7 @@ import { userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 
-export type Settings = { port: number; mode: "cache" | "token"; binary: string; exclusions: string[] };
+export type Settings = { port: number; mode: "cache" | "token"; binary: string; binarySource?: "mise" | "pinned"; exclusions: string[] };
 export type Definition = Settings & { id: string; version: string; stamp: string };
 
 // Headroom merges these with HEADROOM_EXCLUDE_TOOLS. Compare the full
@@ -77,7 +77,8 @@ export function launchAgent(label = "dev.ladislas.mypac.headroom", directory = j
 
 	function plist(def: Definition) {
 		const { binary, port, mode, exclusions, id } = def;
-		if (!isAbsolute(binary) || /[\r\n]/.test(binary) || !Number.isInteger(port) || port < 1 || port > 65535 ||
+		if ((def.binarySource !== undefined && !["mise", "pinned"].includes(def.binarySource)) ||
+			!isAbsolute(binary) || /[\r\n]/.test(binary) || !Number.isInteger(port) || port < 1 || port > 65535 ||
 			!["cache", "token"].includes(mode) || !/^[a-f0-9-]{36}$/.test(id) || !exclusions.includes("bash") ||
 			exclusions.some(t => /[,\r\n]/.test(t))) throw Error("Invalid Headroom definition");
 		// launchd can inherit session variables. Clear them before executing Headroom.
