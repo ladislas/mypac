@@ -66,6 +66,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Patch transitive `ws` to 8.23.4 and disable the unnecessary `protobufjs` postinstall script in the checkout. ([#681](https://github.com/ladislas/mypac/issues/681))
+
 - Keep `/session-breakdown` reports out of new session history and model requests. Show project and session IDs instead of titles, filter legacy reports on replay, and cancel summaries that would include them. ([#660](https://github.com/ladislas/mypac/issues/660))
 - Update Matt Pocock checkpoint paths and pin removed sources as historical provenance without advancing review baselines. ([#558](https://github.com/ladislas/mypac/issues/558))
 - Use `./scripts/install.sh` after pulls to reconcile checkout dependencies as well as global tools. Sync now identifies failed global installs and missing Pi packages or checkout registrations, and rejects unsuccessful version checks even when the version matches. ([#549](https://github.com/ladislas/mypac/issues/549))
