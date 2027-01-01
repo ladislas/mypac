@@ -201,6 +201,22 @@ Commits use gitmoji subjects:
 
 See [`pac-commit`](../skills/pac-commit/SKILL.md) for staging, commit splitting, and hook guidance. Explicit `/pac-lwot` invocation authorizes delivery of actionable GitHub-backed work through a verified PR by default: scoped commits, push of the working branch, and PR creation or update. The on-demand [`PR_DELIVERY.md`](../skills/pac-commit/PR_DELIVERY.md) procedure owns publication, existing-PR reuse, remote checks, and the canonical final-report format. Explicit narrower instructions and stronger repository restrictions still apply; merge and force-push are not authorized.
 
+### Worktrunk pre-merge checks
+
+Run `mise run pre-merge` from a prepared checkout to reproduce the project hook offline. Every change gets Markdown and YAML lint, TypeScript checking, package contract, workflow routing and Pi schema tests, and two real Pi startup checks (load the checkout and reject a broken extension). Run just the startup checks with `npm test -- scripts/pi-runtime-smoke.test.mjs`.
+
+Failure blocks local integration. It cannot prevent an earlier feature push: Worktrunk can rebase first, and the user pre-merge hook can publish before this project hook runs. The hook does not wait for CI. Before relying on green PR checks, confirm they cover the current head and base, not an earlier combination. Main CI runs after publication.
+
+**Before merging, run `mise run test` locally on the final tree** for any of the following:
+
+- Conflict resolutions or a rebased combination not already verified together.
+- macOS, worktree or uv behavior, account isolation or other security boundaries.
+- Package or workflow resources (including prompts), bootstrap, hooks, dependencies or host changes.
+
+After a lockfile change, refresh dependencies with `npm ci` before checking. Worktree setup does not repeat on rebase. For Pi host upgrades run `npm run check:pi-compatibility`, which includes the full suite.
+
+The fast check does not exercise packed consumers: a prompt can lose multiline arguments and still pass. Ubuntu CI skips macOS launch recovery, zsh launch, both regular and fullscreen terminal tests, pinned Worktrunk and mise/uv fallback. The macOS bootstrap job does not run the Node suite. Run the full suite on a Mac for those paths; disposable Headroom TLS and LaunchAgent probes remain opt-in.
+
 ## Changelog
 
 Record notable changes under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md). Keep entries concise and group them under headings such as `Added`, `Changed`, and `Fixed`.
