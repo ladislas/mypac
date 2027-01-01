@@ -62,6 +62,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Update Matt Pocock checkpoint paths and pin removed sources as historical provenance without advancing review baselines. ([#558](https://github.com/ladislas/mypac/issues/558))
 - Use `./scripts/install.sh` after pulls to reconcile checkout dependencies as well as global tools. Sync now identifies failed global installs and missing Pi packages or checkout registrations, and rejects unsuccessful version checks even when the version matches. ([#549](https://github.com/ladislas/mypac/issues/549))
 - Correct the [catalog](docs/catalog.md#notification-previews) to list opt-in `/codex` and explain how to disable terminal notifications that can preview up to 200 characters of assistant text. ([#638](https://github.com/ladislas/mypac/issues/638))
 - Verify exact tool versions, Pi package pins, and checkout paths during sync so prereleases and longer names no longer pass as matches. ([#636](https://github.com/ladislas/mypac/issues/636))
