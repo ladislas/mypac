@@ -15,7 +15,10 @@ require_command() {
 
 require_version() {
 	local output version
-	output="$("$1" --version)"
+	if ! output="$("$1" --version)"; then
+		echo "Error: $(command -v "$1") --version failed. Check PATH in a fresh shell and repair the mise installation of $1@$2." >&2
+		exit 1
+	fi
 	case "$1" in
 		node) version="${output#v}" ;;
 		gh) version="${output#gh version }" ;;
@@ -87,7 +90,10 @@ reconcile_mise_phase() {
 	require_command mise mise
 	for index in "${!phases[@]}"; do
 		if [[ "${phases[$index]}" == "$requested_phase" ]]; then
-			mise use --global "${specifications[$index]}"
+			if ! mise use --global "${specifications[$index]}"; then
+				printf 'Error: %s install failed: mise use --global %q\n' "$requested_phase" "${specifications[$index]}" >&2
+				exit 1
+			fi
 			activate_mise
 		fi
 	done
@@ -201,10 +207,16 @@ verify_environment() {
 	pi_list="$(pi list --no-approve | sed -e 's/^[[:space:]]*//' -e '/^npm:/s/ (filtered)$//')"
 	for index in "${!phases[@]}"; do
 		if [[ "${phases[$index]}" == pi ]]; then
-			grep -Fx -- "${specifications[$index]}" <<< "$pi_list" >/dev/null
+			if ! grep -Fx -- "${specifications[$index]}" <<< "$pi_list" >/dev/null; then
+				echo "Error: Missing Pi package: ${specifications[$index]}" >&2
+				exit 1
+			fi
 		fi
 	done
-	grep -Fx -- "$root" <<< "$pi_list" >/dev/null
+	if ! grep -Fx -- "$root" <<< "$pi_list" >/dev/null; then
+		echo "Error: Missing Pi checkout: $root" >&2
+		exit 1
+	fi
 	pi --offline --no-approve --no-session --print </dev/null >/dev/null
 	echo "Global Pi environment is in sync."
 }

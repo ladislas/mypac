@@ -50,6 +50,15 @@ mise run pi
 
 If Pi was already running when package files changed, use `/reload` or restart it.
 
+### After a pull
+
+Rerun `./scripts/install.sh` from the checkout. Unlike a direct `mise run bootstrap`, the wrapper prevents mise from trying to install repository tools before the foundation is ready. Reruns replace checkout `node_modules` via `npm ci` and refresh managed settings and hooks, not unrelated settings or tools. Removing a global declaration does not uninstall the component.
+
+- **Missing module (such as `sh-ast`):** pulling a lockfile or running global sync does not install it. If bootstrap stopped, fix the first failing command and rerun the wrapper.
+- **Global install failed:** check the reported specification against [the declaration](../.mise/global-environment) and the package manager error. Later phases may not have run.
+- **Old or broken Headroom:** verification activates mise inside the task, not in the parent shell or an existing Pi process. In a fresh shell from your home directory, compare `type -a headroom` with `mise which headroom` and run `headroom --version`. A mise shim is valid. If the managed binary works but the shell selects an older copy, correct mise activation or PATH precedence and restart Pi.
+- **Bad interpreter:** run `"$(mise which headroom)" --version` to test the managed executable directly. If the declared version itself is broken, mise may consider it installed. Reinstall just that tool with `mise install --force '<exact Headroom specification>'` (copy the entire quoted argument's contents from the declaration's third column, including extras and version), then rerun the wrapper. A working CLI does not establish [proxy health](integrations.md#headroom).
+
 ### Personal Code Mode preference
 
 To enable native Code Mode in Pi 1.12.0 alongside direct tool calls, merge these keys into `~/.pi/agent/settings.json` (or `settings.json` under `$PI_CODING_AGENT_DIR` if set):
