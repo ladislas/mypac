@@ -93,7 +93,9 @@ export default function contextExtension(pi: ExtensionAPI) {
 			);
 
 			if (ctx.mode !== "tui") {
-				pi.sendMessage({ customType: "context", content: buildPlainText(data), display: true }, { triggerTurn: false });
+				const report = buildPlainText(data);
+				if (ctx.hasUI) ctx.ui.notify(report, "info");
+				else process.stderr.write(`${report}\n`);
 				return;
 			}
 

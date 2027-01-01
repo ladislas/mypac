@@ -33,7 +33,9 @@ function setup(cwd = process.cwd(), skillsDir = "/skills") {
 	let indexReads = 0;
 	const ctx = {
 		cwd,
-		mode: "json",
+		mode: "rpc",
+		hasUI: true,
+		ui: { notify: message => { output = message; } },
 		get sessionManager() {
 			return {
 				getSessionId: () => session.getSessionId(),
@@ -57,7 +59,6 @@ function setup(cwd = process.cwd(), skillsDir = "/skills") {
 		getActiveTools: () => [],
 		getAllTools: () => [],
 		appendEntry: (type, data) => session.appendCustomEntry(type, data),
-		sendMessage: (message) => { output = message.content; },
 	});
 	const emit = (name, event = {}) => handlers.get(name)?.({ type: name, ...event }, ctx);
 	return {
