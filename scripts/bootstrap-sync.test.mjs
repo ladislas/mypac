@@ -9,6 +9,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -543,9 +544,11 @@ test("sync setup refreshes stale hk hooks and rejects escaped newlines before co
   assert.doesNotMatch(raw.stdout, /Subject\\n/);
 });
 
-test("sync reconciles and verifies the pinned global environment", (t) => {
-	const fixture = createSyncFixture(t);
+test("sync reconciles and verifies the pinned global environment from a checkout with spaces", (t) => {
+	const fixture = createSyncFixture(t, " with spaces");
+	const screenshotDir = join(fixture.home, "dev", "agent-browser", "screenshots");
 	installSyncCommands(fixture);
+	assert.equal(existsSync(screenshotDir), false);
 
 	const result = runSync(fixture);
 
@@ -554,6 +557,7 @@ test("sync reconciles and verifies the pinned global environment", (t) => {
 		0,
 		`${result.stderr}\n${result.stdout}\n${readFileSync(fixture.log, "utf8")}`,
 	);
+	// Tabs separate arguments, so the checkout path must reach Pi as one argument.
 	assert.deepEqual(readFileSync(fixture.log, "utf8").trim().split("\n"), [
 		"mise\tuse\t--global\tnode@24.20.0",
 		"mise\tenv\t-s\tbash",
@@ -574,7 +578,7 @@ test("sync reconciles and verifies the pinned global environment", (t) => {
 		`pi\tinstall\t${fixture.root}`,
 		"mise\tenv\t-s\tbash",
 		"mise\trun\thooks",
-		`mise\tset\t--global\tAGENT_BROWSER_SCREENSHOT_DIR=${fixture.home}/dev/agent-browser/screenshots`,
+		`mise\tset\t--global\tAGENT_BROWSER_SCREENSHOT_DIR=${screenshotDir}`,
 		"mise\tenv\t-s\tbash",
 		"agent-browser\tinstall",
 		"npm\texec\t--yes\t--package\tpi-agent-browser-native@0.5.0\t--\tpi-agent-browser-doctor",
@@ -599,20 +603,8 @@ test("sync reconciles and verifies the pinned global environment", (t) => {
 		"pi\tlist\t--no-approve",
 		"pi\t--offline\t--no-approve\t--no-session\t--print",
 	]);
-});
 
-test("sync installs computer use disabled by default", (t) => {
-	const fixture = createSyncFixture(t);
-	installSyncCommands(fixture);
-
-	const result = runSync(fixture);
-
-	assert.equal(result.status, 0, result.stderr);
-	assert.match(readFileSync(fixture.log, "utf8"), /^pi\tinstall\tnpm:@injaneity\/pi-computer-use@0\.5\.1$/m);
-	assert.match(
-		readFileSync(fixture.log, "utf8"),
-		new RegExp(`^node\\t${fixture.home}/\\.pi/agent/npm/node_modules/@injaneity/pi-computer-use/scripts/setup-helper\\.mjs\\t--runtime$`, "m"),
-	);
+	assert.ok(statSync(screenshotDir).isDirectory(), "sync must create the screenshot directory");
 	assert.deepEqual(
 		JSON.parse(readFileSync(join(fixture.home, ".pi", "agent", "settings.json"), "utf8")),
 		{
@@ -623,6 +615,7 @@ test("sync installs computer use disabled by default", (t) => {
 				},
 			],
 		},
+		"computer use must be disabled by default",
 	);
 });
 
@@ -667,22 +660,6 @@ test("sync rejects a shadowing non-mise Worktrunk executable", (t) => {
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /wt must resolve to the mise-owned executable/);
 	assert.doesNotMatch(readFileSync(fixture.log, "utf8"), /wt\tlist\t--format=json/);
-});
-
-test("sync persists the browser screenshot directory through mise", (t) => {
-	const fixture = createSyncFixture(t);
-	const screenshotDir = join(fixture.home, "dev", "agent-browser", "screenshots");
-	installSyncCommands(fixture);
-	assert.equal(existsSync(screenshotDir), false);
-
-	const result = runSync(fixture);
-
-	assert.equal(result.status, 0, result.stderr);
-	assert.equal(existsSync(screenshotDir), true);
-	assert.match(
-		readFileSync(fixture.log, "utf8"),
-		new RegExp(`mise\\tset\\t--global\\tAGENT_BROWSER_SCREENSHOT_DIR=${screenshotDir}$`, "m"),
-	);
 });
 
 test("sync refreshes PATH between ordered mise declarations", (t) => {
@@ -776,16 +753,6 @@ test("sync does not remove components deleted from desired state", (t) => {
 		].join("\n"),
 	);
 	assert.doesNotMatch(commands, /remove|uninstall/);
-});
-
-test("sync passes a checkout path containing spaces as one Pi argument", (t) => {
-	const fixture = createSyncFixture(t, " with spaces");
-	installSyncCommands(fixture);
-
-	const result = runSync(fixture);
-
-	assert.equal(result.status, 0, result.stderr);
-	assert.match(readFileSync(fixture.log, "utf8"), new RegExp(`pi\\tinstall\\t${fixture.root}$`, "m"));
 });
 
 test("sync fails with actionable guidance when Pi is missing", (t) => {
