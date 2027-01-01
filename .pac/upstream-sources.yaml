@@ -276,7 +276,7 @@ local_artifacts:
         repo: https://github.com/mattpocock/skills
         ref: main
         paths:
-          - skills/in-progress/review/SKILL.md
+          - skills/engineering/code-review/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/in-progress/review/SKILL.md
           license: Review upstream repository before copying new text or structure.
@@ -481,8 +481,8 @@ local_artifacts:
         repo: https://github.com/mattpocock/skills
         ref: main
         paths:
-          - skills/engineering/diagnose/SKILL.md
-          - skills/engineering/diagnose/scripts/hitl-loop.template.sh
+          - skills/engineering/diagnosing-bugs/SKILL.md
+          - skills/engineering/diagnosing-bugs/scripts/hitl-loop.template.sh
         attribution:
           upstream: mattpocock/skills/skills/engineering/diagnose
           license: Review upstream repository before copying new text or structure.
@@ -514,13 +514,16 @@ local_artifacts:
         ref: main
         paths:
           - skills/engineering/improve-codebase-architecture/SKILL.md
-          - skills/engineering/improve-codebase-architecture/DEEPENING.md
-          - skills/engineering/improve-codebase-architecture/INTERFACE-DESIGN.md
-          - skills/engineering/improve-codebase-architecture/LANGUAGE.md
+          - skills/engineering/codebase-design/DEEPENING.md
+          - skills/engineering/codebase-design/DESIGN-IT-TWICE.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/improve-codebase-architecture
           license: Review upstream repository before copying new text or structure.
-          notes: Local guidance adapts upstream architecture vocabulary to mypac workflows.
+          notes: >-
+            Local guidance adapts upstream architecture vocabulary to mypac workflows.
+            DEEPENING.md and INTERFACE-DESIGN.md moved to codebase-design as DEEPENING.md and DESIGN-IT-TWICE.md.
+            Historical provenance:
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/engineering/improve-codebase-architecture/LANGUAGE.md
         last_reviewed:
           upstream_commit: d54c497aa94400a496d3f2c38be10fa5f284c5a9
           checkpoint_issue: https://github.com/ladislas/mypac/issues/227
@@ -548,15 +551,17 @@ local_artifacts:
         ref: main
         paths:
           - skills/engineering/tdd/SKILL.md
-          - skills/engineering/tdd/deep-modules.md
-          - skills/engineering/tdd/interface-design.md
           - skills/engineering/tdd/mocking.md
-          - skills/engineering/tdd/refactoring.md
           - skills/engineering/tdd/tests.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/tdd
           license: Review upstream repository before copying new text or structure.
-          notes: Local guidance adapts upstream TDD process to mypac implementation workflow.
+          notes: >-
+            Local guidance adapts upstream TDD process to mypac implementation workflow.
+            Historical provenance:
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/engineering/tdd/deep-modules.md
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/engineering/tdd/interface-design.md
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/engineering/tdd/refactoring.md
         last_reviewed:
           upstream_commit: d54c497aa94400a496d3f2c38be10fa5f284c5a9
           checkpoint_issue: https://github.com/ladislas/mypac/issues/227
@@ -583,7 +588,7 @@ local_artifacts:
         repo: https://github.com/mattpocock/skills
         ref: main
         paths:
-          - skills/engineering/to-issues/SKILL.md
+          - skills/engineering/to-tickets/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/to-issues/SKILL.md
           license: Review upstream repository before copying new text or structure.
@@ -641,17 +646,20 @@ local_artifacts:
         - skills/pac-caveman/
     upstream_refs:
       - id: mattpocock-caveman-skill
-        role: pattern_source
-        status: active
-        sync_policy: targeted
+        role: original_provenance
+        status: historical
+        sync_policy: provenance_only
         repo: https://github.com/mattpocock/skills
-        ref: main
+        ref: d54c497aa94400a496d3f2c38be10fa5f284c5a9
         paths:
           - skills/productivity/caveman/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/productivity/caveman/SKILL.md
           license: Review upstream repository before copying new text or structure.
-          notes: Local guidance adapts upstream compressed-communication style to pac invocation rules.
+          notes: >-
+            Local guidance adapts upstream compressed-communication style to pac invocation rules.
+            Historical provenance:
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/productivity/caveman/SKILL.md
         last_reviewed:
           upstream_commit: d54c497aa94400a496d3f2c38be10fa5f284c5a9
           checkpoint_issue: https://github.com/ladislas/mypac/issues/227
@@ -703,17 +711,20 @@ local_artifacts:
         - skills/pac-zoom-out/
     upstream_refs:
       - id: mattpocock-zoom-out-skill
-        role: source_adaptation
-        status: active
-        sync_policy: targeted
+        role: original_provenance
+        status: historical
+        sync_policy: provenance_only
         repo: https://github.com/mattpocock/skills
-        ref: main
+        ref: e74f0061bb67222181640effa98c675bdb2fdaa7
         paths:
           - skills/engineering/zoom-out/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/zoom-out/SKILL.md
           license: Review upstream repository before copying new text or structure.
-          notes: Local skill keeps the upstream zoom-out behavior with pac naming.
+          notes: >-
+            Local skill keeps the upstream zoom-out behavior with pac naming.
+            Historical provenance:
+            https://github.com/mattpocock/skills/blob/e74f0061bb67222181640effa98c675bdb2fdaa7/skills/engineering/zoom-out/SKILL.md
         last_reviewed:
           upstream_commit: e74f0061bb67222181640effa98c675bdb2fdaa7
           checkpoint_issue: https://github.com/ladislas/mypac/issues/241
@@ -807,11 +818,11 @@ local_artifacts:
         repo: https://github.com/mattpocock/skills
         ref: main
         paths:
-          - skills/engineering/to-prd/SKILL.md
+          - skills/engineering/to-spec/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/to-prd/SKILL.md
           license: Review upstream repository before copying new text or structure.
-          notes: Historical upstream path was reorganized; use this current path for PRD-pattern checks.
+          notes: Upstream to-spec succeeds to-prd; mypac keeps PRDs in GitHub issue comments.
         last_reviewed:
           upstream_commit: d54c497aa94400a496d3f2c38be10fa5f284c5a9
           checkpoint_issue: https://github.com/ladislas/mypac/issues/227
@@ -840,7 +851,7 @@ local_artifacts:
         repo: https://github.com/mattpocock/skills
         ref: main
         paths:
-          - skills/engineering/to-prd/SKILL.md
+          - skills/engineering/to-spec/SKILL.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/to-prd/SKILL.md
           license: Review upstream repository before copying new text or structure.
@@ -858,12 +869,15 @@ local_artifacts:
         ref: main
         paths:
           - skills/engineering/grill-with-docs/SKILL.md
-          - skills/engineering/grill-with-docs/ADR-FORMAT.md
-          - skills/engineering/grill-with-docs/CONTEXT-FORMAT.md
+          - skills/engineering/domain-modeling/ADR-FORMAT.md
         attribution:
           upstream: mattpocock/skills/skills/engineering/grill-with-docs
           license: Review upstream repository before copying new text or structure.
-          notes: Local guidance adapts upstream durable-doc grilling patterns to GitHub issue comments and pac artifact markers.
+          notes: >-
+            Local guidance adapts upstream durable-doc grilling patterns to GitHub issue comments and pac artifact markers.
+            mypac retains CONTEXT.md with proposed edits and approval, not the upstream glossary format.
+            Historical provenance:
+            https://github.com/mattpocock/skills/blob/d54c497aa94400a496d3f2c38be10fa5f284c5a9/skills/engineering/grill-with-docs/CONTEXT-FORMAT.md
         last_reviewed:
           upstream_commit: d54c497aa94400a496d3f2c38be10fa5f284c5a9
           checkpoint_issue: https://github.com/ladislas/mypac/issues/227
