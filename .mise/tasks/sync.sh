@@ -207,10 +207,16 @@ verify_environment() {
 	pi_list="$(pi list --no-approve | sed -e 's/^[[:space:]]*//' -e '/^npm:/s/ (filtered)$//')"
 	for index in "${!phases[@]}"; do
 		if [[ "${phases[$index]}" == pi ]]; then
-			grep -Fx -- "${specifications[$index]}" <<< "$pi_list" >/dev/null
+			if ! grep -Fx -- "${specifications[$index]}" <<< "$pi_list" >/dev/null; then
+				echo "Error: Missing Pi package: ${specifications[$index]}" >&2
+				exit 1
+			fi
 		fi
 	done
-	grep -Fx -- "$root" <<< "$pi_list" >/dev/null
+	if ! grep -Fx -- "$root" <<< "$pi_list" >/dev/null; then
+		echo "Error: Missing Pi checkout: $root" >&2
+		exit 1
+	fi
 	pi --offline --no-approve --no-session --print </dev/null >/dev/null
 	echo "Global Pi environment is in sync."
 }

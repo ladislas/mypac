@@ -723,9 +723,15 @@ test("sync verifies exact pins and checkout paths in native output", (t) => {
 	assert.equal(exact.status, 0, exact.stderr);
 	assert.equal(verify("2.98.0-rc.1", "0.1.6", fixture.root).status, 1);
 	assert.equal(verify("2.98.1", "0.1.6", fixture.root).status, 1);
-	assert.equal(verify("2.98.0", "0.1.60", fixture.root).status, 1);
 	assert.equal(verify("2.98.0", "0.1.7", fixture.root).status, 1);
-	assert.equal(verify("2.98.0", "0.1.6", `${fixture.root}-other`).status, 1);
+
+	const missingPackage = verify("2.98.0", "0.1.60", fixture.root);
+	assert.equal(missingPackage.status, 1);
+	assert.match(missingPackage.stderr, /Missing Pi package: npm:pi-codex-search@0\.1\.6$/m);
+
+	const missingCheckout = verify("2.98.0", "0.1.6", `${fixture.root}-other`);
+	assert.equal(missingCheckout.status, 1);
+	assert.ok(missingCheckout.stderr.includes(`Missing Pi checkout: ${fixture.root}\n`), missingCheckout.stderr);
 });
 
 test("sync applies a changed checked-in version and remains safe to rerun", (t) => {
