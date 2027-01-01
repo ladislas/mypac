@@ -10,7 +10,7 @@ Address GitHub Copilot review findings on the PR identified by the provided argu
    - Use `gh` to read review threads and relevant review metadata. Select unresolved threads authored by `copilot-pull-request-reviewer[bot]` only; exclude humans and other bots unless explicitly requested. Note already resolved threads without reopening or repairing them.
 2. **Assess and repair**
    - Summarize selected findings, assess their validity, and explain any skipped or disputed findings before editing. Do not resolve a disputed finding as fixed.
-   - For valid findings, follow `skills/pac-review/FIX_FINDINGS.md` for focused repair and verification, and `skills/pac-commit/SKILL.md` and its `FIXUP.md` for explicit fixup commits. These procedures own branch safety, fixup targeting, staging, hooks, and history restrictions.
+   - For valid findings, use Pi’s current skill index. Follow `FIX_FINDINGS.md` beside `pac-review` for focused repair and verification. For explicit fixup commits, follow `pac-commit` and its sibling `FIXUP.md`. These procedures own branch safety, fixup targeting, staging, hooks, and history restrictions.
    - This command requests repair and fixup creation, not publication or history rewriting. Honor existing explicit authorization and stronger repository restrictions; do not add routine confirmation gates for already-authorized actions.
 3. **Verify publication, then resolve**
    - Resolve only addressed Copilot threads, and only after verifying through the target PR's current remote head and code that the fixing code is published on that PR. A locally verified commit or a successful push alone is insufficient.

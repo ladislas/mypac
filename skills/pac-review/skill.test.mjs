@@ -97,10 +97,17 @@ test("uncommitted review inspects staged, unstaged, and untracked work without m
 	assert.deepEqual(await snapshot(), before);
 });
 
-test("review skill references existing fix and Standards + Spec resources", async () => {
-	const core = await readFile(new URL("./SKILL.md", import.meta.url), "utf8");
-	assert.ok(core.includes("FIX_FINDINGS.md"));
-	assert.ok((await readFile(new URL("./FIX_FINDINGS.md", import.meta.url), "utf8")).trim());
-	assert.ok(core.includes("skills/pac-review-standards-spec/SKILL.md"));
-	assert.ok((await readFile(new URL("../pac-review-standards-spec/SKILL.md", import.meta.url), "utf8")).trim());
+test("review follow-up links resolve relative to the owning document", async () => {
+	for (const [file, expected] of [
+		["SKILL.md", ["FIX_FINDINGS.md", "../pac-review-standards-spec/SKILL.md"]],
+		["FIX_FINDINGS.md", ["../pac-tdd/SKILL.md", "../pac-commit/SKILL.md"]],
+	]) {
+		const owner = new URL(file, import.meta.url);
+		const links = [...(await readFile(owner, "utf8")).matchAll(/\]\(([^)]+\.md)\)/g)];
+		for (const target of expected) {
+			const link = links.find(([, ref]) => new URL(ref, owner).href === new URL(target, owner).href);
+			assert.ok(link, `${file} must link to ${target}`);
+			assert.ok((await readFile(new URL(link[1], owner), "utf8")).trim());
+		}
+	}
 });

@@ -32,16 +32,18 @@ Example:
 
 ## Command
 
+Set `SKILL_DIR` to the absolute directory of this indexed `SKILL.md`. Use only its [checkout script](checkout.sh), never a project copy.
+
 ```bash
-bash checkout.sh <repo> --path-only
+bash "$SKILL_DIR/checkout.sh" <repo> --path-only
 ```
 
 Examples:
 
 ```bash
-bash checkout.sh mitsuhiko/minijinja --path-only
-bash checkout.sh github.com/mitsuhiko/minijinja --path-only
-bash checkout.sh https://github.com/mitsuhiko/minijinja --path-only
+bash "$SKILL_DIR/checkout.sh" mitsuhiko/minijinja --path-only
+bash "$SKILL_DIR/checkout.sh" github.com/mitsuhiko/minijinja --path-only
+bash "$SKILL_DIR/checkout.sh" https://github.com/mitsuhiko/minijinja --path-only
 ```
 
 The script will:
@@ -61,12 +63,12 @@ The script will:
 - Force immediate refresh with:
 
 ```bash
-bash checkout.sh <repo> --force-update --path-only
+bash "$SKILL_DIR/checkout.sh" <repo> --force-update --path-only
 ```
 
 ## Recommended workflow
 
-1. Resolve repository path via `checkout.sh --path-only`.
+1. Resolve repository path via `bash "$SKILL_DIR/checkout.sh" <repo> --path-only`.
 2. Use that path for searching, reading, and analysis.
 3. When later source inspection of the same repo is needed, call `checkout.sh` again; it will find and update the cached checkout.
 

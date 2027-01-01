@@ -10,7 +10,7 @@ Use the optional argument after `/pac-diagnose` as the bug or performance-regres
 - another URL
 - nothing, in which case infer the bug from the conversation and ask only if unclear
 
-Resolve the target with the minimum context needed, then read and follow `skills/pac-diagnose/SKILL.md`.
+Resolve the target with the minimum context needed, then read and follow `pac-diagnose` at its absolute location in Pi’s current skill index.
 
 Start by building a reliable feedback loop. Do not hypothesize or fix until the reported failure is reproduced, unless you explicitly report that no loop can be built and ask for the missing artifact or access.
 

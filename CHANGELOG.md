@@ -67,6 +67,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Use Pi’s current skill index for visible prompt routes. Run session review, review follow-ups and checkpoint helpers from the installed or linked package, not same-named project files. Keep the upstream registry in the project. ([#661](https://github.com/ladislas/mypac/issues/661))
 - Resolve the current mise-managed Headroom executable after `/headroom stop --shared` and `/headroom wrap`. Custom and legacy paths stay pinned unless you opt back in with `--bin headroom`. ([#689](https://github.com/ladislas/mypac/issues/689))
 
 - Patch transitive `ws` to 8.23.4 and disable the unnecessary `protobufjs` postinstall script in the checkout. ([#681](https://github.com/ladislas/mypac/issues/681))

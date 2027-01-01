@@ -11,7 +11,7 @@ Use the optional argument after `/pac-triage` as the triage request. It may be:
 - free text describing an issue to classify
 - nothing, in which case show issues needing attention
 
-Read and follow `skills/pac-triage/SKILL.md`.
+Read and follow `pac-triage` at its absolute location in Pi’s current skill index.
 
 Use `gh` for GitHub reads and writes. Before posting comments, changing labels, or closing issues, report the concrete action unless the user explicitly requested that exact action.
 

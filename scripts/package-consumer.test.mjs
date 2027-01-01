@@ -195,6 +195,100 @@ test("installed prompts use Pi defaults and explicit argument expansion", async 
 	assert.ok(expandPromptTemplate(`/pac-llat "${audit}"`, prompts).endsWith(`**Provided arguments**: ${audit}`));
 	assert.match(expandPromptTemplate("/pac-deep-read long strategy memo", prompts), /\*\*Provided arguments\*\*: long strategy memo$/);
 	assert.equal(expandPromptTemplate("/pac-lwot issue 329", []), "/pac-lwot issue 329");
+
+	// Structural: follow named references through Pi's visible index, not cwd.
+	const cwd = await mkdtemp(path.join(fixtureRoot, "prompt-project-"));
+	const read = pi.createReadTool(cwd);
+	const skills = loader.getSkills().skills;
+	const index = pi.formatSkillsForPrompt(skills);
+	for (const { name } of prompts.filter((p) => p.name.startsWith("pac-"))) {
+		const expanded = expandPromptTemplate(`/${name} "two\nlines"`, prompts);
+		if (!["pac-caveman", "pac-hello-world"].includes(name)) assert.ok(expanded.endsWith("two\nlines"), name);
+		assert.doesNotMatch(expanded, /(?:^|[\s`])skills\/pac-/);
+		const references = new Set([...expanded.matchAll(/`(pac-[\w-]+)`/g)].map((m) => m[1]));
+		if (skills.some((s) => s.name === name && !s.disableModelInvocation)) assert.ok(references.has(name), name);
+		for (const skill of references) {
+			const file = skills.find((s) => s.name === skill)?.filePath;
+			assert.ok(file && index.includes(`<location>${file}</location>`), `${name}: missing ${skill} in Pi's index`);
+			const local = `skills/${skill}/SKILL.md`;
+			await mkdir(path.dirname(path.join(cwd, local)), { recursive: true });
+			await writeFile(path.join(cwd, local), "DECOY");
+			assert.equal((await read.execute("index", { path: file })).content[0].text, await readFile(path.join(repoRoot, local), "utf8"));
+		}
+	}
+});
+
+// Follow the shipped references with Pi's read tool and real subprocesses.
+// This checks resource identity and execution, not a model's choice of route.
+test("package helpers run outside the package with conflicting project files", async () => {
+	const alias = path.join(fixtureRoot, "linked package");
+	await symlink(installedPackageDir, alias, "dir");
+	const cwd = await mkdtemp(path.join(fixtureRoot, "downstream-"));
+	const read = pi.createReadTool(cwd);
+	const contents = async (file) => (await read.execute("fixture", { path: file })).content[0].text;
+	for (const file of [
+		"skills/pac-review-standards-spec/SKILL.md", "skills/pac-librarian/checkout.sh",
+		"skills/pac-upstream-checkpoints/scripts/registry-scope.mjs", "checkout.sh",
+		"lib/pi-session-discovery.ts", "lib/pi-session-telemetry.ts", "session.mjs",
+	]) {
+		await mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+		await writeFile(path.join(cwd, file), "DECOY");
+		assert.equal(await contents(file), "DECOY");
+	}
+	const registry = ".pac/upstream-sources.yaml";
+	await mkdir(path.join(cwd, ".pac"));
+	await writeFile(path.join(cwd, registry), "local_artifacts: [{id: wanted}, {id: unrelated}]\n");
+	const sessions = path.join(cwd, "synthetic sessions");
+	await mkdir(sessions);
+	const selected = path.join(sessions, "selected.jsonl");
+	const header = JSON.stringify({ type: "session", id: "selected", cwd });
+	const message = JSON.stringify({ type: "message", message: { role: "user", content: "private".repeat(50) } });
+	await writeFile(selected, [header, ...Array(25).fill(message)].join("\n"));
+	const other = path.join(sessions, "other.jsonl");
+	await writeFile(other, JSON.stringify({ type: "session", id: "other", cwd: fixtureRoot }));
+
+	for (const pkg of [installedPackageDir, alias]) {
+		const loader = await createLoader(pkg);
+		const skills = loader.getSkills().skills;
+		const index = pi.formatSkillsForPrompt(skills);
+		async function indexed(name) {
+			const { filePath } = skills.find((s) => s.name === name);
+			assert.ok(index.includes(`<location>${filePath}</location>`));
+			return filePath;
+		}
+		const review = await indexed("pac-review");
+		const [, spec] = (await contents(review)).match(/\]\(([^)]+pac-review-standards-spec\/SKILL\.md)\)/);
+		assert.equal(await realpath(path.resolve(path.dirname(review), spec)),
+			await realpath(await indexed("pac-review-standards-spec")));
+
+		const checkpoints = await indexed("pac-upstream-checkpoints");
+		const instructions = await contents(checkpoints);
+		const [, script, input] = instructions.match(/node "\$SKILL_DIR\/([^"]+)" (\S+) <id>/);
+		const extractor = path.resolve(path.dirname(checkpoints), script);
+		const { stdout } = await execFileAsync(process.execPath, [extractor, input, "wanted"], { cwd });
+		assert.match(stdout, /id: wanted/);
+		assert.doesNotMatch(stdout, /unrelated/);
+		const [, checkout] = instructions.match(/bash "\$SKILL_DIR\/([^"]+)"/);
+		const librarian = path.resolve(path.dirname(checkpoints), checkout);
+		assert.equal(await realpath(librarian), await realpath(path.join(path.dirname(await indexed("pac-librarian")), "checkout.sh")));
+		assert.match((await execFileAsync("bash", [librarian, "--help"], { cwd })).stdout, /Usage: checkout/);
+
+		const skill = path.join(pkg, "skills/pac-session-review/SKILL.md");
+		const [, helper] = (await contents(skill)).match(/node "\$SKILL_DIR\/([^"]+)"/);
+		const run = async (...args) => JSON.parse((await execFileAsync(process.execPath,
+			[path.resolve(path.dirname(skill), helper), ...args],
+			{ cwd, env: { ...process.env, PI_SESSION_FILE: other } })).stdout);
+		const metadata = await run("discover", sessions, cwd);
+		assert.deepEqual(metadata.map((s) => s.filePath), [selected]);
+		assert.doesNotMatch(JSON.stringify(metadata), /private/);
+		const first = await run("events", selected);
+		assert.equal(first.events.length, 24);
+		assert.equal(first.events[0].text.length, 240);
+		assert.equal(first.nextStartSequence, 25);
+		const later = await run("events", selected, "25");
+		assert.deepEqual(later.events.map((e) => e.sequence), [25]);
+		await assert.rejects(run("events"));
+	}
 });
 
 // Exercise Pi's pinned diff, replay and request formatter without a provider or credentials.

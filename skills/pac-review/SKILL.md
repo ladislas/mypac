@@ -122,8 +122,8 @@ These are informational, not findings. They do not change the verdict without an
 
 ### Standards + Spec
 
-Only when the user explicitly asks for a Standards review, Spec review, or Standards + Spec follow-up, load `skills/pac-review-standards-spec/SKILL.md`. Do not run Standards or Spec gathering during the default review. Keep follow-up findings separate from default findings.
+Only when the user explicitly asks for a Standards review, Spec review, or Standards + Spec follow-up, load [Standards + Spec](../pac-review-standards-spec/SKILL.md). Do not run Standards or Spec gathering during the default review. Keep follow-up findings separate from default findings.
 
 ### Fix reviewed findings
 
-Only when the user is actually entering a workflow that applies fixes to review findings, load `FIX_FINDINGS.md` before editing. Do not read or load `FIX_FINDINGS.md` for a read-only review. The reference owns blame targeting, atomic fixups, uncommitted-review handling, and history-safety procedure.
+Only when the user is actually entering a workflow that applies fixes to review findings, load [FIX_FINDINGS.md](FIX_FINDINGS.md) before editing. Do not read or load `FIX_FINDINGS.md` for a read-only review. The reference owns blame targeting, atomic fixups, uncommitted-review handling, and history-safety procedure.

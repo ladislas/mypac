@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 import { parse, stringify } from "yaml";
 
 function targetedRegistry(registry, { localArtifacts = [], watchSources = [] }) {
@@ -75,7 +74,7 @@ async function main() {
 	process.stdout.write(stringify(result.registry));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
 	main().catch((error) => {
 		console.error(error.message);
 		process.exitCode = 1;
