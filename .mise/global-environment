@@ -4,7 +4,7 @@ foundation mise uv@0.14.0
 application mise gh@2.108.0
 application mise aqua:max-sixty/worktrunk@0.86.0
 application mise pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0
-application mise npm:agent-browser@0.34.0
-pi pi npm:pi-agent-browser-native@0.5.0
+application mise npm:agent-browser@0.45.1
+pi pi npm:pi-agent-browser-native@0.9.101
 pi pi npm:pi-codex-search@0.1.6
 pi pi npm:@injaneity/pi-computer-use@0.5.1

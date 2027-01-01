@@ -99,11 +99,23 @@ reconcile_mise_phase() {
 	done
 }
 
+run_browser_package() (
+	local specification="$1"
+	shift
+	require_command npm npm
+	cd "$HOME"
+	npm exec --yes --package "${specification#npm:}" -- "$@"
+)
+
 reconcile_pi() {
 	local index
 	require_command pi Pi
 	for index in "${!phases[@]}"; do
 		if [[ "${phases[$index]}" == pi ]]; then
+			if [[ "${specifications[$index]}" == npm:pi-agent-browser-native@* ]]; then
+				# Upstream shares a persistent login across Pi sessions by default.
+				run_browser_package "${specifications[$index]}" pi-agent-browser set browser.mode ephemeral
+			fi
 			pi install "${specifications[$index]}"
 			if [[ "${specifications[$index]}" == npm:@injaneity/pi-computer-use@* ]]; then
 				node "$root/scripts/configure-computer-use-opt-in.mjs" "${specifications[$index]}"
@@ -134,11 +146,7 @@ setup_packages() {
 	fi
 	for specification in "${specifications[@]}"; do
 		if [[ "$specification" == npm:pi-agent-browser-native@* ]]; then
-			require_command npm npm
-			(
-				cd "$HOME"
-				npm exec --yes --package "${specification#npm:}" -- pi-agent-browser-doctor
-			)
+			run_browser_package "$specification" pi-agent-browser-doctor
 		elif [[ "$specification" == npm:@injaneity/pi-computer-use@* && "$(uname -s)" == Darwin ]]; then
 			local agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 			node "$agent_dir/npm/node_modules/@injaneity/pi-computer-use/scripts/setup-helper.mjs" --runtime

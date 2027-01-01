@@ -188,7 +188,7 @@ test("global environment owns each exact pin once with a closed phase", () => {
 			"gh@2.108.0",
 			"aqua:max-sixty/worktrunk@0.86.0",
 			"pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
-			"npm:agent-browser@0.34.0",
+			"npm:agent-browser@0.45.1",
 		],
 	);
 	assert.doesNotMatch(config, /^uv\s*=/m);
@@ -263,7 +263,7 @@ function installSyncCommands(
 		'[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\n[[ "$*" == "list --format=json" ]] && echo "[]"',
 	);
 	loggingCommand(fixture, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"');
-	loggingCommand(fixture, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.34.0"');
+	loggingCommand(fixture, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.45.1"');
 	loggingCommand(
 		fixture,
 		"pi",
@@ -272,7 +272,7 @@ function installSyncCommands(
 		printf '%s\\n' '{"packages":["npm:@injaneity/pi-computer-use@0.5.1"]}' > "$HOME/.pi/agent/settings.json"
 	fi
 	if [[ "\${1:-}" == "list" ]]; then
-		printf '%s\\n' 'npm:pi-agent-browser-native@0.5.0' 'npm:pi-codex-search@0.1.6' 'npm:@injaneity/pi-computer-use@0.5.1' ${JSON.stringify(fixture.root)}
+		printf '%s\\n' 'npm:pi-agent-browser-native@0.9.101' 'npm:pi-codex-search@0.1.6' 'npm:@injaneity/pi-computer-use@0.5.1' ${JSON.stringify(fixture.root)}
 	fi`,
 	);
 	loggingCommand(
@@ -303,7 +303,7 @@ function installRefreshDependentCommands(fixture) {
 	writeCommand(available, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.108.0"\ntrue');
 	writeCommand(available, "wt", '[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\ntrue');
 	writeCommand(available, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"\ntrue');
-	writeCommand(available, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.34.0"\ntrue');
+	writeCommand(available, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.45.1"\ntrue');
 	writeCommand(
 		fixture.bin,
 		"mise",
@@ -316,7 +316,7 @@ function installRefreshDependentCommands(fixture) {
 			`  "use --global gh@2.108.0") cp ${JSON.stringify(join(available, "gh"))} ${JSON.stringify(join(toolsBin, "gh"))} ;;`,
 			`  "use --global aqua:max-sixty/worktrunk@0.86.0") cp ${JSON.stringify(join(available, "wt"))} ${JSON.stringify(join(toolsBin, "wt"))} ;;`,
 			`  "use --global pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0") command -v uv >/dev/null; cp ${JSON.stringify(join(available, "headroom"))} ${JSON.stringify(join(toolsBin, "headroom"))} ;;`,
-			`  "use --global npm:agent-browser@0.34.0") cp ${JSON.stringify(join(available, "agent-browser"))} ${JSON.stringify(join(toolsBin, "agent-browser"))} ;;`,
+			`  "use --global npm:agent-browser@0.45.1") cp ${JSON.stringify(join(available, "agent-browser"))} ${JSON.stringify(join(toolsBin, "agent-browser"))} ;;`,
 			`  "env -s bash") printf 'export PATH=%q\\n' ${JSON.stringify(`${toolsBin}:$PATH`)} ;;`,
 			'esac',
 			'[[ "${1:-}" != "which" ]] || command -v "${2:-}"',
@@ -330,7 +330,7 @@ function installRefreshDependentCommands(fixture) {
 		printf '%s\\n' '{"packages":["npm:@injaneity/pi-computer-use@0.5.1"]}' > "$HOME/.pi/agent/settings.json"
 	fi
 	if [[ "\${1:-}" == "list" ]]; then
-		printf '%s\\n' 'npm:pi-agent-browser-native@0.5.0' 'npm:pi-codex-search@0.1.6' 'npm:@injaneity/pi-computer-use@0.5.1' ${JSON.stringify(fixture.root)}
+		printf '%s\\n' 'npm:pi-agent-browser-native@0.9.101' 'npm:pi-codex-search@0.1.6' 'npm:@injaneity/pi-computer-use@0.5.1' ${JSON.stringify(fixture.root)}
 	fi`,
 	);
 	loggingCommand(
@@ -515,9 +515,10 @@ test("sync reconciles and verifies the pinned global environment from a checkout
 		"mise\tenv\t-s\tbash",
 		"mise\tuse\t--global\tpipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\tnpm:agent-browser@0.34.0",
+		"mise\tuse\t--global\tnpm:agent-browser@0.45.1",
 		"mise\tenv\t-s\tbash",
-		"pi\tinstall\tnpm:pi-agent-browser-native@0.5.0",
+		"npm\texec\t--yes\t--package\tpi-agent-browser-native@0.9.101\t--\tpi-agent-browser\tset\tbrowser.mode\tephemeral",
+		"pi\tinstall\tnpm:pi-agent-browser-native@0.9.101",
 		"pi\tinstall\tnpm:pi-codex-search@0.1.6",
 		"pi\tinstall\tnpm:@injaneity/pi-computer-use@0.5.1",
 		`node\t${fixture.root}/scripts/configure-computer-use-opt-in.mjs\tnpm:@injaneity/pi-computer-use@0.5.1`,
@@ -527,7 +528,7 @@ test("sync reconciles and verifies the pinned global environment from a checkout
 		`mise\tset\t--global\tAGENT_BROWSER_SCREENSHOT_DIR=${screenshotDir}`,
 		"mise\tenv\t-s\tbash",
 		"agent-browser\tinstall",
-		"npm\texec\t--yes\t--package\tpi-agent-browser-native@0.5.0\t--\tpi-agent-browser-doctor",
+		"npm\texec\t--yes\t--package\tpi-agent-browser-native@0.9.101\t--\tpi-agent-browser-doctor",
 		"uname\t-s",
 		`node\t${fixture.home}/.pi/agent/npm/node_modules/@injaneity/pi-computer-use/scripts/setup-helper.mjs\t--runtime`,
 		"mise\tenv\t-s\tbash",
@@ -563,6 +564,17 @@ test("sync reconciles and verifies the pinned global environment from a checkout
 		},
 		"computer use must be disabled by default",
 	);
+});
+
+test("sync stops before installing the browser extension if profile isolation cannot be configured", (t) => {
+	const fixture = createSyncFixture(t);
+	installSyncCommands(fixture);
+	loggingCommand(fixture, "npm", "exit 1");
+	const result = runSync(fixture, "pi");
+	assert.equal(result.status, 1);
+	const commands = readFileSync(fixture.log, "utf8");
+	assert.match(commands, /pi-agent-browser\tset\tbrowser\.mode\tephemeral/);
+	assert.doesNotMatch(commands, /pi\tinstall/);
 });
 
 test("sync stops after foundation when Pi is missing", (t) => {
@@ -635,7 +647,7 @@ test("sync verifies exact pins and checkout paths in native output", (t) => {
 		loggingCommand(fixture, "gh", `echo "gh version ${gh} (2026-08-20)"
 			echo "https://github.com/cli/cli/releases/tag/v2.108.0"`);
 		loggingCommand(fixture, "pi", `if [[ "$1" == list ]]; then
-			printf '%s\\n' 'User packages:' '  npm:pi-agent-browser-native@0.5.0' \
+			printf '%s\\n' 'User packages:' '  npm:pi-agent-browser-native@0.9.101' \
 				'  npm:pi-codex-search@${search}' '  npm:@injaneity/pi-computer-use@0.5.1 (filtered)' \
 				'  ../../dev/mypac' '    ${checkout}'
 		fi`);
