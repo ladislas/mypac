@@ -14,7 +14,11 @@ function showLocal(ctx: ExtensionContext, text: string): void {
 }
 
 function cancelSummary(ctx: ExtensionContext) {
-	showLocal(ctx, "Summary cancelled: it would include an old session breakdown. Start a fresh session or navigate without summarizing.");
+	try {
+		showLocal(ctx, "Summary cancelled: it would include an old session breakdown. Start a fresh session or navigate without summarizing.");
+	} catch {
+		// Pi continues summarizing if the handler throws. Never let a failed warning bypass cancellation.
+	}
 	return { cancel: true };
 }
 

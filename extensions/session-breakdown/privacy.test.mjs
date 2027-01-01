@@ -21,7 +21,7 @@ const { default: breakdown } = await import("./index.ts");
 const dir = join(root, "sessions");
 mkdirSync(dir);
 
-async function open(manager, notifications, mode = "tui") {
+async function open(manager, uiContext, mode = "tui") {
 	const settingsManager = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { keepRecentTokens: 1 } });
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: root, agentDir: root, settingsManager, extensionFactories: [breakdown],
@@ -33,7 +33,7 @@ async function open(manager, notifications, mode = "tui") {
 		cwd: root, agentDir: root, sessionManager: manager, settingsManager, resourceLoader, tools: [],
 		modelRuntime, model: modelRuntime.getModel("synthetic", "fixture"),
 	});
-	await session.bindExtensions({ mode, uiContext: notifications && { notify: text => notifications.push(text) } });
+	await session.bindExtensions({ mode, uiContext });
 	return session;
 }
 
@@ -56,7 +56,8 @@ test("compact and lifetime stay local across the next request and fresh resume",
 	const requests = intercept(t);
 	const manager = SessionManager.create(root, dir);
 	const notifications = [];
-	const session = await open(manager, notifications);
+	const ui = { notify: text => notifications.push(text) };
+	const session = await open(manager, ui);
 	const name = buildWorkflowSessionName("lwot", "SECRETautomatic");
 	assert.match(name, /SECRETautomatic/);
 	for (const [i, title] of [name, "SECRETmanual", undefined].entries()) {
@@ -78,7 +79,7 @@ test("compact and lifetime stay local across the next request and fresh resume",
 	await session.prompt("ordinary-control");
 	const file = manager.getSessionFile();
 	session.dispose();
-	const resumed = await open(SessionManager.open(file, dir), notifications);
+	const resumed = await open(SessionManager.open(file, dir), ui);
 	await resumed.prompt("resume-control");
 	resumed.dispose();
 	assert.equal(requests.length, 2);
@@ -98,26 +99,50 @@ test("compact and lifetime stay local across the next request and fresh resume",
 	}
 });
 
-test("replaying a pre-fix session omits only the legacy report", async t => {
-	const requests = intercept(t);
+async function resumeLegacy(t, ui) {
 	const manager = SessionManager.create(root, dir);
 	const target = manager.appendMessage({ role: "user", timestamp: Date.now(), content: "prior-control" });
 	manager.appendCustomMessageEntry("session-breakdown", "SECRETlegacy", true);
 	manager.appendCustomMessageEntry("other", "Pi session breakdown custom-control", true);
 	manager.appendMessage({ role: "assistant", timestamp: Date.now(), content: [{ type: "text", text: "prior reply" }], usage: { totalTokens: 1 } });
 	const file = manager.getSessionFile();
-	const session = await open(SessionManager.open(file, dir), []);
+	const session = await open(SessionManager.open(file, dir), ui);
+	t.after(() => session.dispose());
 	await session.prompt("ordinary-control");
+	return { file, session, target };
+}
+
+test("replaying a pre-fix session omits only the legacy report", async t => {
+	const requests = intercept(t);
+	const warnings = [];
+	const { session, target, file } = await resumeLegacy(t, { notify: text => warnings.push(text) });
 	await assert.rejects(session.compact(), /Compaction cancelled/);
 	assert.equal((await session.navigateTree(target, { summarize: true })).cancelled, true);
 	assert.equal((await session.navigateTree(target, { summarize: false })).cancelled, false);
-	session.dispose();
+	assert.equal(warnings.length, 2);
+	for (const warning of warnings) assert.match(warning, /Summary cancelled:.*old session breakdown/);
 	assert.equal(requests.length, 1);
 	assert.match(requests[0], /Pi session breakdown custom-control/);
 	assert.match(requests[0], /ordinary-control/);
 	assert.doesNotMatch(requests[0], /SECRETlegacy/);
 	assert.match(readFileSync(file, "utf8"), /SECRETlegacy/);
 });
+
+for (const operation of ["compaction", "branch summary"]) {
+	test(`legacy report blocks ${operation} even when notification throws`, async t => {
+		const requests = intercept(t);
+		const notify = t.mock.fn(() => { throw new Error("notification unavailable"); });
+		const { session, target } = await resumeLegacy(t, { notify });
+		assert.equal(requests.length, 1);
+		if (operation === "compaction") {
+			await assert.rejects(session.compact(), /Compaction cancelled/);
+		} else {
+			assert.equal((await session.navigateTree(target, { summarize: true })).cancelled, true);
+		}
+		assert.equal(notify.mock.callCount(), 1);
+		assert.equal(requests.length, 1);
+	});
+}
 
 for (const mode of ["print", "json"]) {
 	test(`${mode} mode writes both local reports to stderr without a turn`, async t => {
