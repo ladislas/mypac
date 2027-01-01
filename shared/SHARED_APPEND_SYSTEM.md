@@ -107,8 +107,8 @@ Prefer structured, purpose-built tools over browser automation when they expose 
 
 ## 8. Browser Profiles and Screenshots
 
-- Use only user-approved browser profiles and authentication state. Do not attach to a desktop browser or switch to a persistent profile to bypass a login. For a signed-out check, use `sessionMode: "fresh"` on every call without profile, state, or attachment flags.
-
+- Get explicit user approval before deliberately using an authenticated or persistent profile, saved state, another session, or a desktop browser. A tool suggestion to reuse a signed-in tab is not approval.
+- Neither `ephemeral` nor `sessionMode: "fresh"` guarantees sign-out. If unexpected authentication appears, stop and ask the user before continuing.
 - When using `agent_browser` to take a screenshot, do not supply a screenshot path unless the user explicitly requests a specific output path; otherwise let `AGENT_BROWSER_SCREENSHOT_DIR` choose the destination.
 
 ## 9. Local HTML Inspection
