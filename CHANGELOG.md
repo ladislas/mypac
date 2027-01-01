@@ -27,6 +27,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Upgrade `agent-browser` to 0.45.1 and `pi-agent-browser-native` to 0.9.101 together. Sync sets the extension’s global browser mode to `ephemeral` so ordinary Pi sessions do not share logins. Restart Pi after upgrading. ([#684](https://github.com/ladislas/mypac/issues/684))
 - Refresh the exact mise pins, including Node 26 and hk 2, and remove the markdownlint trust exception. Run `./scripts/install.sh` to update the checkout, global tools and hooks. ([#679](https://github.com/ladislas/mypac/issues/679))
 
 - Run a fixed offline-capable check before Worktrunk merges. See [when to run the full suite locally](docs/development.md#worktrunk-pre-merge-checks). ([#656](https://github.com/ladislas/mypac/issues/656))

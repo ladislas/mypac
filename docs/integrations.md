@@ -127,12 +127,20 @@ The [`pi-agent-browser-native`](https://github.com/fitchmultz/pi-agent-browser-n
 
 - mise installs the declared `agent-browser` version globally;
 - `agent-browser install` provisions or repairs its Chrome for Testing payload;
-- Pi installs the declared `pi-agent-browser-native` package globally; and
+- the pinned extension CLI sets `browser.mode` to `ephemeral` before Pi installs the extension globally; and
 - the pinned upstream one-off doctor verifies compatibility.
 
-Screenshots created without an explicit output path are stored in `$HOME/dev/agent-browser/screenshots`. Sync creates this directory and persists it as `AGENT_BROWSER_SCREENSHOT_DIR` through mise's global environment. This does not change `pi-agent-browser-native`'s secure temporary spill-file handling.
+Screenshots created without an explicit output path are stored in `$HOME/dev/agent-browser/screenshots`. Sync creates this directory and persists it as `AGENT_BROWSER_SCREENSHOT_DIR` through mise's global environment. Large text results can be truncated inline. Read the full file at `details.outputPath` and treat it as sensitive; temporary files can outlive the session.
 
-Optional capabilities such as `ffmpeg` are not installed by mypac.
+### Upgrading from 0.34.0 / 0.5.0
+
+Run `mise run --skip-tools sync` and restart Pi. The new pair (`agent-browser` 0.45.1 and `pi-agent-browser-native` 0.9.101) supports the pinned Node 26.15.1 and Pi 1.12.0. Use `agent_browser` with CLI tokens in `args` and optional `stdin` (including for `batch`), not the old `job`, `script`, QA, or Electron inputs.
+
+Upstream now shares logins across tabs in a persistent profile by default. Each sync resets the global mode in `~/.pi/config/pi-agent-browser-native/config.json` to `ephemeral`, including for shims-only setups. Ordinary Pi sessions start isolated; do not rely on automatic login restoration after close. Trusted project settings, explicit configuration and `PI_AGENT_BROWSER_MODE` can override the global setting.
+
+- For intentional persistence, sign in yourself with `/browser-auth --profile work <url>` and pass `profile: "work"` on each relevant call. Sessions selecting that name share login state. Use separate names for separate accounts, never a live desktop profile.
+- For a signed-out check, pass `sessionMode: "fresh"` on **every** call without profile, state or attach flags. Fresh calls reuse their own browser until closed; `close` it before another clean run.
+- `agent_browser_web_search` is optional and separate from Codex search. Existing Exa or Brave credentials (including `EXA_API_KEY` or `BRAVE_API_KEY`) can enable it automatically. Set `webSearch.enabled` to `false` to disable it. Provider requests may incur charges. Sync adds no provider credentials or optional tools such as `ffmpeg`.
 
 ## ChatGPT Agent Skills
 

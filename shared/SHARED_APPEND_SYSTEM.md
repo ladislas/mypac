@@ -105,13 +105,15 @@ Prefer structured, purpose-built tools over browser automation when they expose 
 - Do not use `agent_browser` merely to read or inspect a GitHub issue or pull request.
 - Use browser automation for GitHub only when the task depends on rendered browser or UI behavior, or information unavailable through structured tooling.
 
-## 8. Browser Screenshots
+## 8. Browser Profiles and Screenshots
+
+- Use only user-approved browser profiles and authentication state. Do not attach to a desktop browser or switch to a persistent profile to bypass a login. For a signed-out check, use `sessionMode: "fresh"` on every call without profile, state, or attachment flags.
 
 - When using `agent_browser` to take a screenshot, do not supply a screenshot path unless the user explicitly requests a specific output path; otherwise let `AGENT_BROWSER_SCREENSHOT_DIR` choose the destination.
 
 ## 9. Local HTML Inspection
 
-- When inspecting locally generated HTML with `agent_browser`, do not use a `file://` URL for interactive inspection. Serve the file or its directory over a temporary loopback HTTP server and open it through `http://127.0.0.1:...`; `pi-agent-browser-native` intentionally restricts follow-up inspection of local `file://` pages, so moving or copying the file to another local path while retaining `file://` is not a workaround.
+- When inspecting locally generated HTML with `agent_browser`, do not use a `file://` URL for interactive inspection. Serve the file or its directory over a temporary loopback HTTP server and open it through `http://127.0.0.1:...`.
 
 ---
 
