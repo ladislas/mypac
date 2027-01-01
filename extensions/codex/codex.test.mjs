@@ -11,6 +11,16 @@ import worktree from "../pac-worktree/index.ts";
 import { createSubmission } from "../pac-worktree/submission.ts";
 import { openCodexAccounts } from "../../lib/codex-accounts.ts";
 
+function headroomExtension(dir) {
+	// Use real external health checks without consulting the user's LaunchAgent.
+	const path = join(dir, "headroom.ts");
+	writeFileSync(path, `
+		import { registerHeadroomExtension } from ${JSON.stringify(resolve("extensions/headroom/index.ts"))};
+		export default pi => registerHeadroomExtension(pi, { intent: {}, service: { inspect: async () => undefined } });
+	`);
+	return path;
+}
+
 async function fixture(t, { headroom = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "managed-pi-"));
 	const cwd = join(dir, "repo");
@@ -24,13 +34,7 @@ async function fixture(t, { headroom = false } = {}) {
 	});
 	const extensions = [resolve("extensions/codex/index.ts")];
 	if (headroom) {
-		// Use real external health checks without consulting the user's LaunchAgent.
-		const path = join(dir, "headroom.ts");
-		writeFileSync(path, `
-			import { registerHeadroomExtension } from ${JSON.stringify(resolve("extensions/headroom/index.ts"))};
-			export default pi => registerHeadroomExtension(pi, { intent: {}, service: { inspect: async () => undefined } });
-		`);
-		extensions.push(path, resolve("extensions/footer/index.ts"));
+		extensions.push(headroomExtension(dir), resolve("extensions/footer/index.ts"));
 	}
 	const accounts = openCodexAccounts(dir);
 	t.after(() => accounts.close());
@@ -77,6 +81,18 @@ async function fixture(t, { headroom = false } = {}) {
 	});
 	return { dir, cwd, accounts, work, personal, session, model, runtime, attempts, tokens, quota, createRuntime };
 }
+
+test("disposable Headroom: ordinary Pi Codex recovers tool output over SSE", {
+	skip: process.platform !== "darwin" || process.env.PAC_CODEX_TRANSPORT_PROBE !== "1", timeout: 60000,
+}, async t => {
+	const dir = mkdtempSync(join(tmpdir(), "ordinary-pi-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const env = { ...process.env, PI_CODING_AGENT_DIR: dir, PI_OFFLINE: "1" };
+	delete env.MYPAC_MANAGED_CODEX;
+	t.mock.property(process, "env", env);
+	const { ordinary } = await import("./headroom-probe.mjs");
+	await ordinary(t, dir, headroomExtension(dir));
+});
 
 test("disposable Headroom: cancelled retries, account isolation and tool output at the TLS upstream", {
 	skip: process.platform !== "darwin" || process.env.PAC_CODEX_TRANSPORT_PROBE !== "1", timeout: 60000,

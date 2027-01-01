@@ -187,7 +187,7 @@ test("global environment owns each exact pin once with a closed phase", () => {
 		[
 			"gh@2.108.0",
 			"aqua:max-sixty/worktrunk@0.86.0",
-			"pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
+			"pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.47.0",
 			"npm:agent-browser@0.45.1",
 		],
 	);
@@ -262,7 +262,7 @@ function installSyncCommands(
 		"wt",
 		'[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\n[[ "$*" == "list --format=json" ]] && echo "[]"',
 	);
-	loggingCommand(fixture, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"');
+	loggingCommand(fixture, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.47.0"');
 	loggingCommand(fixture, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.45.1"');
 	loggingCommand(
 		fixture,
@@ -302,7 +302,7 @@ function installRefreshDependentCommands(fixture) {
 	writeCommand(available, "uv", '[[ "${1:-}" == "--version" ]] && echo "uv 0.14.0"\ntrue');
 	writeCommand(available, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.108.0"\ntrue');
 	writeCommand(available, "wt", '[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\ntrue');
-	writeCommand(available, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"\ntrue');
+	writeCommand(available, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.47.0"\ntrue');
 	writeCommand(available, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.45.1"\ntrue');
 	writeCommand(
 		fixture.bin,
@@ -315,7 +315,7 @@ function installRefreshDependentCommands(fixture) {
 			`  "use --global uv@0.14.0") cp ${JSON.stringify(join(available, "uv"))} ${JSON.stringify(join(toolsBin, "uv"))} ;;`,
 			`  "use --global gh@2.108.0") cp ${JSON.stringify(join(available, "gh"))} ${JSON.stringify(join(toolsBin, "gh"))} ;;`,
 			`  "use --global aqua:max-sixty/worktrunk@0.86.0") cp ${JSON.stringify(join(available, "wt"))} ${JSON.stringify(join(toolsBin, "wt"))} ;;`,
-			`  "use --global pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0") command -v uv >/dev/null; cp ${JSON.stringify(join(available, "headroom"))} ${JSON.stringify(join(toolsBin, "headroom"))} ;;`,
+			`  "use --global pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.47.0") command -v uv >/dev/null; cp ${JSON.stringify(join(available, "headroom"))} ${JSON.stringify(join(toolsBin, "headroom"))} ;;`,
 			`  "use --global npm:agent-browser@0.45.1") cp ${JSON.stringify(join(available, "agent-browser"))} ${JSON.stringify(join(toolsBin, "agent-browser"))} ;;`,
 			`  "env -s bash") printf 'export PATH=%q\\n' ${JSON.stringify(`${toolsBin}:$PATH`)} ;;`,
 			'esac',
@@ -383,7 +383,7 @@ test("sync identifies the failed global install and stops before the next tool",
 test("sync rejects a failing executable even when it prints the pinned version", (t) => {
 	const fixture = createSyncFixture(t);
 	installSyncCommands(fixture);
-	loggingCommand(fixture, "headroom", 'echo "headroom, version 0.46.0"; exit 1');
+	loggingCommand(fixture, "headroom", 'echo "headroom, version 0.47.0"; exit 1');
 
 	const result = runSync(fixture, "verify");
 
@@ -513,7 +513,7 @@ test("sync reconciles and verifies the pinned global environment from a checkout
 		"mise\tenv\t-s\tbash",
 		"mise\tuse\t--global\taqua:max-sixty/worktrunk@0.86.0",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\tpipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
+		"mise\tuse\t--global\tpipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.47.0",
 		"mise\tenv\t-s\tbash",
 		"mise\tuse\t--global\tnpm:agent-browser@0.45.1",
 		"mise\tenv\t-s\tbash",
@@ -635,7 +635,7 @@ test("sync refreshes PATH between ordered mise declarations", (t) => {
 		0,
 		`${result.stderr}\n${result.stdout}\n${readFileSync(fixture.log, "utf8")}`,
 	);
-	assert.match(readFileSync(fixture.log, "utf8"), /mise\tuse\t--global\tpipx:headroom-ai\[extras=all,uvx_args=--python=3\.13\]@0\.46\.0/);
+	assert.match(readFileSync(fixture.log, "utf8"), /mise\tuse\t--global\tpipx:headroom-ai\[extras=all,uvx_args=--python=3\.13\]@0\.47\.0/);
 });
 
 test("sync verifies exact pins and checkout paths in native output", (t) => {

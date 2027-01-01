@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { streamSimpleOpenAICodexResponses as streamCodex } from "@earendil-works/pi-ai/compat";
 import type { ProviderConfig } from "@earendil-works/pi-coding-agent";
 
@@ -68,14 +69,16 @@ export function parseHeadroomArgs(args: string, env: NodeJS.ProcessEnv = process
 	return { action, ...settings };
 }
 
-export function buildProviderOverrides(port: number, host = "127.0.0.1", codex = streamCodex): ProviderOverride[] {
-	const base = `http://${host}:${port}`;
+export function buildProviderOverrides(port: number, cwd: string, codex = streamCodex): ProviderOverride[] {
+	const base = `http://127.0.0.1:${port}`;
 	return [
 		{
 			provider: "openai-codex",
 			config: {
 				baseUrl: `${base}/v1`,
 				api: "openai-codex-responses",
+				// Headroom 0.47 requires project identity for CCR. Never send the workspace path.
+				headers: { "x-headroom-project-id": createHash("sha256").update(cwd).digest("hex") },
 				streamSimple: (model, context, options) => codex({ ...model, api: "openai-codex-responses" }, context, { ...options, transport: "sse" }),
 			},
 		},

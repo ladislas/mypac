@@ -9,7 +9,7 @@ import { isDeepStrictEqual, promisify } from "node:util";
 export type Settings = { port: number; mode: "cache" | "token"; binary: string; exclusions: string[] };
 export type Definition = Settings & { id: string; version: string; stamp: string };
 
-// Headroom 0.46 merges these with HEADROOM_EXCLUDE_TOOLS. Compare the full
+// Headroom merges these with HEADROOM_EXCLUDE_TOOLS. Compare the full
 // effective set, including when a caller explicitly supplies a built-in.
 const builtins = "Edit Glob Grep Read Skill WebFetch WebSearch Write caveman_retrieve edit glob grep headroom_retrieve read read_file skill view web_fetch web_search write".split(" ");
 const run = promisify(execFile);

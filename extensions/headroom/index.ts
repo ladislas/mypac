@@ -22,7 +22,7 @@ function managedCodex(registry: Registry): Partial<ManagedCodexRouting> | undefi
 }
 
 type CommandContext = ExtensionCommandContext;
-type HeadroomContext = Pick<ExtensionContext, "mode" | "hasUI" | "ui" | "model" | "modelRegistry">;
+type HeadroomContext = Pick<ExtensionContext, "cwd" | "mode" | "hasUI" | "ui" | "model" | "modelRegistry">;
 interface HeadroomExtensionOptions {
 	service?: ReturnType<typeof controller>;
 	intent?: LocalIntent;
@@ -154,9 +154,9 @@ export function registerHeadroomExtension(
 		registrations.delete(provider);
 	}
 
-	function applyProviderOverrides(port: number, registry: Registry, onlyMissing = false): boolean {
+	function applyProviderOverrides(port: number, { modelRegistry: registry, cwd }: HeadroomContext, onlyMissing = false): boolean {
 		let changed = false;
-		for (const { provider, config } of buildProviderOverrides(port)) {
+		for (const { provider, config } of buildProviderOverrides(port, cwd)) {
 			if (registry.getRegisteredNativeProvider(provider)
 				|| (registry.getRegisteredProviderConfig(provider) && !owns(registry, provider))
 				|| managedCodex(registry)?.mypacHeadroomAllows?.(provider) === false) {
@@ -235,7 +235,7 @@ export function registerHeadroomExtension(
 		const previous = active;
 		routingRevision++;
 		try {
-			applyProviderOverrides(portOf(route), ctx.modelRegistry);
+			applyProviderOverrides(portOf(route), ctx);
 		} catch (error) {
 			notify(ctx, `Failed to register Headroom routing: ${error}`, "error");
 			try {
@@ -243,7 +243,7 @@ export function registerHeadroomExtension(
 				const valid = previous && await current(previous);
 				if (revision !== routingRevision) return;
 				if (valid) {
-					applyProviderOverrides(portOf(previous), ctx.modelRegistry);
+					applyProviderOverrides(portOf(previous), ctx);
 					setStatus(ctx, routingState(ctx));
 					await refreshHeadroomStats(ctx);
 				} else clear(ctx, "error");
@@ -317,7 +317,7 @@ export function registerHeadroomExtension(
 			}
 		}
 		try {
-			if (!active || !applyProviderOverrides(portOf(active), ctx.modelRegistry, true)) return;
+			if (!active || !applyProviderOverrides(portOf(active), ctx, true)) return;
 		} catch (error) {
 			clear(ctx, "error");
 			notify(ctx, `Failed to reconcile Headroom routing: ${error}`, "error");

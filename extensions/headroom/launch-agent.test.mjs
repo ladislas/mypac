@@ -45,7 +45,7 @@ test("disposable macOS LaunchAgent: races, conflict, crash and recovery", {
 		assert.ok(server.listening);
 		await new Promise(resolve => server.close(resolve));
 		const binary = join(dir, "broken");
-		await writeFile(binary, '#!/bin/sh\nif [ "$1" = --version ]; then echo "headroom, version 0.46.0"; else exit 1; fi\n', {mode: 0o700});
+		await writeFile(binary, '#!/bin/sh\nif [ "$1" = --version ]; then echo "headroom, version 0.47.0"; else exit 1; fi\n', {mode: 0o700});
 		await assert.rejects(controller(host, 1000).ensure({ port, binary }), /readiness timed out/);
 		assert.equal(await host.read(), undefined);
 		assert.equal(await host.job(), undefined);

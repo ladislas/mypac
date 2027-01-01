@@ -54,7 +54,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 - Upgrade the five exact Pi development and peer pins from 1.5.0 to 1.6.0; retain TypeBox 1.3.27 and align BTW and `/context` with readonly TUI render output. ([#565](https://github.com/ladislas/mypac/issues/565))
 
-- Upgrade the managed Headroom pin to 0.46.0, retaining mise ownership, the `all` extra (without PyTorch), and explicit Python 3.13. The Codex SSE and `bash` exclusion workaround remains in place.
+- Upgrade Headroom to 0.47.0. Ordinary Pi Codex sends an opaque workspace ID to the proxy so eligible tool results compress and stream back on retrieval. Keep SSE, the `bash` exclusion and managed Codex bypass. ([#687](https://github.com/ladislas/mypac/issues/687))
 
 - Upgrade the five exact Pi development and peer pins from 1.2.0 to 1.5.0 while retaining TypeBox 1.3.27 and existing extension behavior; verify the new schema-validation boundary, Ask safety, and evaluation isolation. ([#552](https://github.com/ladislas/mypac/issues/552))
 
