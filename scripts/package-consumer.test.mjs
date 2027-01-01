@@ -195,6 +195,27 @@ test("installed prompts use Pi defaults and explicit argument expansion", async 
 	assert.ok(expandPromptTemplate(`/pac-llat "${audit}"`, prompts).endsWith(`**Provided arguments**: ${audit}`));
 	assert.match(expandPromptTemplate("/pac-deep-read long strategy memo", prompts), /\*\*Provided arguments\*\*: long strategy memo$/);
 	assert.equal(expandPromptTemplate("/pac-lwot issue 329", []), "/pac-lwot issue 329");
+
+	// Structural: follow named references through Pi's visible index, not cwd.
+	const cwd = await mkdtemp(path.join(fixtureRoot, "prompt-project-"));
+	const read = pi.createReadTool(cwd);
+	const skills = loader.getSkills().skills;
+	const index = pi.formatSkillsForPrompt(skills);
+	for (const { name } of prompts.filter((p) => p.name.startsWith("pac-"))) {
+		const expanded = expandPromptTemplate(`/${name} "two\nlines"`, prompts);
+		if (!["pac-caveman", "pac-hello-world"].includes(name)) assert.ok(expanded.endsWith("two\nlines"), name);
+		assert.doesNotMatch(expanded, /(?:^|[\s`])skills\/pac-/);
+		const references = new Set([...expanded.matchAll(/`(pac-[\w-]+)`/g)].map((m) => m[1]));
+		if (skills.some((s) => s.name === name && !s.disableModelInvocation)) assert.ok(references.has(name), name);
+		for (const skill of references) {
+			const file = skills.find((s) => s.name === skill)?.filePath;
+			assert.ok(file && index.includes(`<location>${file}</location>`), `${name}: missing ${skill} in Pi's index`);
+			const local = `skills/${skill}/SKILL.md`;
+			await mkdir(path.dirname(path.join(cwd, local)), { recursive: true });
+			await writeFile(path.join(cwd, local), "DECOY");
+			assert.equal((await read.execute("index", { path: file })).content[0].text, await readFile(path.join(repoRoot, local), "utf8"));
+		}
+	}
 });
 
 // Follow the shipped references with Pi's read tool and real subprocesses.
