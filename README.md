@@ -35,8 +35,31 @@ Restart Pi from a fresh shell if tools changed. See [setup troubleshooting](docs
 
 ```text
 /pac-hello-world
-/pac-llat investigate why the footer counts differ
-/pac-lwot a concrete task to implement
+```
+
+Plain one-line requests work unquoted. To preserve newlines, indentation, and repeated spaces, wrap the entire argument (target and instructions) in straight double quotes. Escape any double quote inside it as `\"`.
+
+Investigate without making changes:
+
+```text
+/pac-llat "The footer shows \"12 items\" after I filter the list to 3.
+
+Please check:
+  - Where does the footer get its count?
+  - Which count does the list use?
+
+Explain the mismatch without editing files."
+```
+
+Implement a fix (replace the URL with your issue link):
+
+```text
+/pac-lwot "https://github.com/owner/repo/issues/123
+
+Update the footer to show the filtered count.
+Add regression tests for:
+  - A filter that matches some items
+  - A filter that matches no items"
 ```
 
 To launch Pi inside this repository, run:
