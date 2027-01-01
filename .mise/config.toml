@@ -6,3 +6,11 @@ yamllint = "1.38.0"
 
 [tasks]
 test = "npm test"
+
+[tasks.pre-merge]
+description = "Run the fixed Worktrunk checks"
+run = [
+  "mise run lint",
+  "npm run typecheck",
+  "npm test -- scripts/package-contract.test.mjs scripts/workflow-routing.test.mjs scripts/pi-schema-compatibility.test.mjs scripts/pi-runtime-smoke.test.mjs",
+]

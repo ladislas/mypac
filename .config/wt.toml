@@ -8,4 +8,4 @@ mise = "mise install"
 deps = "npm ci"
 
 [[pre-merge]]
-test = "mise run test"
+test = "mise run pre-merge"
