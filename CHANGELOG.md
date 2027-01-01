@@ -27,6 +27,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Refresh the exact mise pins, including Node 26 and hk 2, and remove the markdownlint trust exception. Run `./scripts/install.sh` to update the checkout, global tools and hooks. ([#679](https://github.com/ladislas/mypac/issues/679))
+
 - Run a fixed offline-capable check before Worktrunk merges. See [when to run the full suite locally](docs/development.md#worktrunk-pre-merge-checks). ([#656](https://github.com/ladislas/mypac/issues/656))
 
 - Keep the iTerm2 window open at an interactive zsh prompt in the selected worktree when Pi exits after `/pac-worktree` or `/pac-lwot-worktree`. ([#628](https://github.com/ladislas/mypac/issues/628))

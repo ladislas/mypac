@@ -1,7 +1,7 @@
 [tools]
-hk = "1.56.1"
-pkl = "0.32.1"
-markdownlint-cli2 = { version = "0.23.2", trust_policy_excludes = ["fastq@1.20.2"] }
+hk = "2.19.0"
+pkl = "0.33.2"
+markdownlint-cli2 = "0.25.0"
 yamllint = "1.38.0"
 
 [tasks]

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import extension from "./index.ts";
 
-const pinned = /^wt v0\.75\.0\b/.test(spawnSync("wt", ["--version"], { encoding: "utf8" }).stdout ?? "");
+const pinned = /^wt v0\.86\.0\b/.test(spawnSync("wt", ["--version"], { encoding: "utf8" }).stdout ?? "");
 
 test("pinned Worktrunk: remote-only PR tracks exact head, scratch uses latest remote default, short paths don't collide", { skip: !pinned }, async () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "pac-workspace-wt-")));
