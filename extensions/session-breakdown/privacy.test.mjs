@@ -1,55 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { buildWorkflowSessionName } from "../session-names/helpers.ts";
-
-// Resolve the extension's session root only after isolating this test process.
-const root = mkdtempSync(join(tmpdir(), "breakdown-"));
-after(() => rmSync(root, { recursive: true, force: true }));
-process.env.PI_CODING_AGENT_DIR = root;
-process.env.PI_OFFLINE = "1";
-writeFileSync(join(root, "models.json"), JSON.stringify({
-	providers: { synthetic: {
-		api: "openai-responses", apiKey: "synthetic", baseUrl: "https://offline.invalid/v1", models: [{ id: "fixture" }],
-	} },
-}));
-const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import("@earendil-works/pi-coding-agent");
+import { dir, intercept, openSession, root, SessionManager } from "../../lib/offline-pi.mjs";
 
 const { default: breakdown } = await import("./index.ts");
-const dir = join(root, "sessions");
-mkdirSync(dir);
 
-async function open(manager, uiContext, mode = "tui") {
-	const settingsManager = SettingsManager.inMemory({ retry: { enabled: false }, compaction: { keepRecentTokens: 1 } });
-	const resourceLoader = new DefaultResourceLoader({
-		cwd: root, agentDir: root, settingsManager, extensionFactories: [breakdown],
-		noExtensions: true, noSkills: true, noThemes: true, noPromptTemplates: true,
-	});
-	await resourceLoader.reload();
-	const modelRuntime = await ModelRuntime.create();
-	const { session } = await createAgentSession({
-		cwd: root, agentDir: root, sessionManager: manager, settingsManager, resourceLoader, tools: [],
-		modelRuntime, model: modelRuntime.getModel("synthetic", "fixture"),
-	});
-	await session.bindExtensions({ mode, uiContext });
-	return session;
-}
-
-function intercept(t) {
-	const requests = [];
-	t.mock.method(globalThis, "fetch", async (url, init) => {
-		assert.equal(new URL(url).hostname, "offline.invalid");
-		requests.push(init.body);
-		const events = [
-			{ type: "response.output_item.added", item: { type: "message", content: [] } },
-			{ type: "response.output_item.done", item: { type: "message", content: [{ type: "output_text", text: "synthetic reply" }] } },
-			{ type: "response.completed", response: { status: "completed", output: [] } },
-		];
-		return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
-	});
-	return requests;
+function open(manager, ui, mode = "tui") {
+	return openSession(manager, ui, mode, [breakdown]);
 }
 
 test("compact and lifetime stay local across the next request and fresh resume", async t => {
