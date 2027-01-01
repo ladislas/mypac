@@ -422,6 +422,28 @@ test("sync supplies all Headroom extras and a supported Python to mise", (t) => 
 	assert.match(readFileSync(fixture.log, "utf8"), /mise\tuse\t--global\tpipx:headroom-ai/);
 });
 
+test("sync identifies the failed global install and stops before the next tool", (t) => {
+	const fixture = createSyncFixture(t);
+	loggingCommand(fixture, "mise", 'if [[ "$1" == use && "$3" == pipx:headroom-ai* ]]; then exit 1; fi');
+
+	const result = runSync(fixture, "application");
+
+	assert.notEqual(result.status, 0);
+	assert.match(result.stderr, /mise use --global pipx:headroom-ai/);
+	assert.doesNotMatch(readFileSync(fixture.log, "utf8"), /agent-browser/);
+});
+
+test("sync rejects a failing executable even when it prints the pinned version", (t) => {
+	const fixture = createSyncFixture(t);
+	installSyncCommands(fixture);
+	loggingCommand(fixture, "headroom", 'echo "headroom, version 0.46.0"; exit 1');
+
+	const result = runSync(fixture, "verify");
+
+	assert.notEqual(result.status, 0);
+	assert.ok(result.stderr.includes(`${fixture.bin}/headroom --version`), result.stderr);
+});
+
 test("sync rejects conflicting component pins before mutation", (t) => {
 	const fixture = createSyncFixture(t);
 	writeFileSync(

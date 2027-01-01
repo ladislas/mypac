@@ -25,15 +25,11 @@ cd mypac
 ./scripts/install.sh
 ```
 
-The setup installs checkout dependencies and Git hooks, registers mypac with Pi, and reconciles the pinned global tools and Pi packages declared in [`.mise/global-environment`](.mise/global-environment).
+**After each pull, run `./scripts/install.sh` again from the checkout.** It runs `mise run bootstrap` with task auto-install disabled so bootstrap controls installation order. It rebuilds local Node dependencies, installs repository tools, reconciles [global tools and Pi packages](.mise/global-environment), registers mypac, refreshes hooks and browser setup, and verifies the result.
 
-After pulling changes, reapply the declared global environment with:
+For narrower repairs, `mise run deps` only rebuilds checkout dependencies (`npm ci`); `mise run --skip-tools sync` runs global reconciliation, setup and verification but skips checkout dependencies and repository tool installation. Neither replaces bootstrap after a pull.
 
-```sh
-mise run --skip-tools sync
-```
-
-Sync installs declared versions but never automatically removes components deleted from the declaration. Use the relevant native package manager when intentional cleanup is needed.
+Restart Pi from a fresh shell if tools changed. See [setup troubleshooting](docs/development.md#after-a-pull) for PATH and Headroom checks.
 
 ### 2. Try a workflow
 
