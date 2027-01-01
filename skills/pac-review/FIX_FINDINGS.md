@@ -8,10 +8,10 @@ For each independent finding:
 
 1. Before editing, run `git blame <file> -L <start>,<end>` on the finding’s lines.
 2. Select the commit that introduced the defective line or behavior. Do not target a convenient later commit merely because it touched the file.
-3. Apply and verify the smallest fix; follow `skills/pac-tdd/SKILL.md` for behavior-changing fixes.
+3. Apply and verify the smallest fix; follow [pac-tdd](../pac-tdd/SKILL.md) for behavior-changing fixes.
 4. Create one atomic `git commit --fixup <target-sha>` for that finding. Do not combine fixes with different blame targets.
 
-Load `skills/pac-commit/SKILL.md` when the verified fix is ready to commit and follow its fixup procedure.
+Load [pac-commit](../pac-commit/SKILL.md) when the verified fix is ready to commit and follow its fixup procedure.
 
 ## Uncommitted changes
 

@@ -38,6 +38,8 @@ If `gh` is unavailable or unauthenticated, continue with local comparison where 
 
 ### 2. Resolve the requested registry scope progressively
 
+Set `SKILL_DIR` to the absolute directory of this indexed `SKILL.md`. Resolve support documents and scripts from there, never from history or the project. Keep the project as the working directory for `.pac/upstream-sources.yaml`.
+
 Classify an explicit argument as one local-artifact ID, upstream-ref ID, watch-source ID, `all`, or free-form notes. Empty scope means `all`.
 
 For free-form notes, resolve scope progressively before extraction:
@@ -52,7 +54,7 @@ Never treat unresolved free-form notes as `all`, never fail them merely because 
 For an exact named ID, or the unique candidate resolved from notes, use the stable key-based extractor:
 
 ```bash
-node skills/pac-upstream-checkpoints/scripts/registry-scope.mjs .pac/upstream-sources.yaml <id>
+node "$SKILL_DIR/scripts/registry-scope.mjs" .pac/upstream-sources.yaml <id>
 ```
 
 The targeted result includes `schema_version`, `checkpoint_label`, and only the authoritative entries needed for that operation. A watch-source result also includes registered refs from the same repository because exhaustive coverage comparison needs them.
@@ -60,7 +62,7 @@ The targeted result includes `schema_version`, `checkpoint_label`, and only the 
 For `all`, intentionally parse the full registry:
 
 ```bash
-node skills/pac-upstream-checkpoints/scripts/registry-scope.mjs .pac/upstream-sources.yaml all
+node "$SKILL_DIR/scripts/registry-scope.mjs" .pac/upstream-sources.yaml all
 ```
 
 Load `MODEL.md` when running `all`, or when targeted context is insufficient to validate a missing/ambiguous field. Only then expand to the full registry if the targeted result cannot answer a concrete required question. Do not use fixed line ranges or semantic/vector indexing.
@@ -79,7 +81,7 @@ Scope semantics:
 Prefer `pac-librarian` for GitHub repositories so cached checkouts are reused:
 
 ```bash
-bash skills/pac-librarian/checkout.sh <repo-url-or-owner/repo> --path-only
+bash "$SKILL_DIR/../pac-librarian/checkout.sh" <repo-url-or-owner/repo> --path-only
 git -C <checkout> fetch --unshallow 2>/dev/null || true
 git -C <checkout> fetch --all --prune
 current_head="$(git -C <checkout> rev-parse "origin/<ref>" 2>/dev/null || git -C <checkout> rev-parse "<ref>")"
