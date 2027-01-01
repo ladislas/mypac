@@ -14,7 +14,7 @@ function fixture() {
 		setDisabled: async value => { events.push(value ? "disable" : "enable"); disabled = value; },
 		read: async () => definition,
 		resolve: async binary => binary ?? "/bin/headroom",
-		publish: async (config, previous) => host.writeDefinition({ ...config, version: "0.46.0", id: String(events.length) }, previous),
+		publish: async (config, previous) => host.writeDefinition({ ...config, version: "0.47.0", id: String(events.length) }, previous),
 		writeDefinition: async (next, previous) => {
 			assert.deepEqual(previous, definition);
 			if (previous) events.push("replace");

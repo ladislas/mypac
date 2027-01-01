@@ -39,7 +39,7 @@ The [`headroom`](../extensions/headroom/) extension can route supported Pi provi
 
 `./scripts/install.sh` and `mise run --skip-tools sync` install the exact Headroom specification declared in [`.mise/global-environment`](../.mise/global-environment) through mise's pipx backend. The backend uses the globally declared `uv` installation, so no separate Headroom installation step is required. The specification retains `[all]` and explicitly selects Python 3.13 through `uvx_args=--python=3.13`; uv downloads a compatible interpreter when needed rather than using an unsupported ambient Python such as 3.15.
 
-The managed version is [Headroom 0.46.0](https://github.com/headroomlabs-ai/headroom/releases/tag/v0.46.0). The `all` extra excludes PyTorch, which mypac does not need for proxy use.
+The managed version is [Headroom 0.47.0](https://github.com/headroomlabs-ai/headroom/releases/tag/v0.47.0). The `all` extra excludes PyTorch, which mypac does not need for proxy use.
 
 ### Use from Pi
 
@@ -71,13 +71,15 @@ Merge the following key into `~/.pi/agent/settings.json` without replacing other
 
 When `enabled` is absent or `false`, Headroom does not start automatically. Manual `/headroom` commands remain available.
 
-Routed Codex uses HTTP/SSE because Headroom 0.46.0 does not reliably track tool identity over WebSockets. The managed service always excludes `bash` from lossy compression and keeps normal retries. Configure the exclusion yourself for external proxies. A native account guard retains ownership: managed Codex stays on guarded direct SSE even after external wrap. Service health does not prove which connection receives credentials.
+Ordinary Codex sends Headroom an `x-headroom-project-id` derived from the SHA-256 digest of Pi's working directory. Without project identity, 0.47.0 can pass eligible results through without compression. The digest is stable per directory, not an isolation boundary. Only wrap trusted proxies.
 
-### Managed Codex transport validation
+Routed Codex keeps HTTP/SSE to avoid the [WebSocket tool identity problem](https://github.com/ladislas/mypac/issues/560). The managed service always excludes `bash` from lossy compression and keeps normal retries. Configure the exclusion yourself for external proxies. A native account guard retains ownership: managed Codex stays on guarded direct SSE even after external wrap. Service health does not prove which connection receives credentials.
 
-**Compression remains disabled.** [#613](https://github.com/ladislas/mypac/issues/613) still needs end-to-end recovery on Codex SSE and a production transport that verifies the receiving connection. [#608](https://github.com/ladislas/mypac/issues/608) separately needs native disablement and restoration checks across login in a disposable macOS account or VM.
+### Codex transport validation
 
-Reproduce on macOS with the pinned Pi 1.12.0 and mise Headroom 0.46.0 installation. Run these separately; neither enables managed routing.
+**Managed Codex still bypasses Headroom.** Account isolation and transport verification remain separate work in [#613](https://github.com/ladislas/mypac/issues/613). [#608](https://github.com/ladislas/mypac/issues/608) separately needs native disablement and restoration checks across login in a disposable macOS account or VM.
+
+Reproduce on macOS with the pinned Pi 1.12.0 and mise Headroom 0.47.0 installation. Run these separately; neither enables managed routing.
 
 ```sh
 PAC_HEADROOM_PROBE=1 node --test extensions/headroom/launch-agent.test.mjs
@@ -86,12 +88,12 @@ PAC_CODEX_TRANSPORT_PROBE=1 node --test --test-name-pattern='disposable Headroom
 
 - **Receiver:** The disposable LaunchAgent probe matches the accepted TCP socket's reverse address and port pair to the approved PID with `lsof`, rechecks the controller generation, then writes synthetic headers on that same socket. It rejected stale generations after restart. A replacement listener got zero bytes even with a cached positive inspection. This is a test-only experiment, not permission to pass a verified URL to a separate fetch.
 - **Cancellation:** The second probe substitutes a sandboxed child and local TLS upstream after Pi's direct-route checks. After a 429, cancellation and confirmed switch, the upstream saw Work → Personal → Work. Only Headroom retried. The retry preserved Work's credentials, body and destination. Its delayed tool call did not start Pi work or change the session. Interrupted streams failed without route fallback.
-- **Recovery gap:** On a 1,200-line inventory log, the upstream tool output shrank from 106,878 to 718 UTF-8 bytes and retained the error. Tool declarations changed separately from 1,343 to 1,342 bytes. Neither measurement is a token or billing claim. The marker retrieved the exact log from the local CCR store, but the upstream had no `headroom_retrieve` tool. A synthetic SSE call using the real marker reached Pi unresolved instead of producing an upstream continuation. A passing probe records this blocker; it does not certify rollout.
+- **Ordinary recovery:** With synthetic credentials and a local TLS upstream, Pi 1.12.0 supplied a session ID but no project ID by default. On 0.46.0 the 1,200-line inventory log shrank from 106,878 to 718 UTF-8 bytes but a retrieval call reached Pi unresolved. On 0.47.0 without project identity all 106,878 bytes passed through. With the workspace ID, the upstream received 718 bytes including the error, advertised retrieval and received the byte-exact original in the SSE continuation. Pi finished normally. Neither upstream request included the project or working-directory header. These are output bytes, not token or billing measurements.
 
 ### Migration, recovery and removal
 
 - **Occupied port:** Pi no longer adopts listeners. Identify the owner with `lsof -nP -iTCP:8787 -sTCP:LISTEN`. Retire a legacy Pi proxy through its original owner, choose another free port or explicitly select a trusted external proxy. Do not kill unknown processes or delete another job's files.
-- **Missing binary or upgrade:** Check `mise which headroom` from your home directory. Restore the managed installation with `mise run --skip-tools sync` from mypac. For upgrades or conflicts, run `/headroom stop --shared`, then explicitly select the new binary and settings, for example `/headroom wrap --bin /absolute/path/to/headroom --port 9876 --mode cache`. A failed restart attempts to restore the prior disabled definition. If rollback is incomplete, inspect the reported failure and restore the old executable before retrying.
+- **Missing binary or upgrade:** Check `mise which headroom` from your home directory. Run `mise run --skip-tools sync` from mypac. Confirm `"$(mise which headroom)" --version` reports 0.47.0 and restart Pi to load the updated extension. Sync does not replace a running service. Coordinate with other windows, run `/headroom stop --shared`, then `/headroom wrap --bin /absolute/path/to/headroom` using the new `mise which headroom` path and your desired port and mode. Check `/headroom status`. A failed restart attempts to restore the prior disabled definition. If rollback is incomplete, inspect the reported failure and restore the old executable before retrying.
 - **Crash or disablement:** launchd restarts crashed jobs. Pi withdraws stale managed routes on verification and checks the replacement before reuse. No interrupted request is replayed by the supervisor. Check status and retry wrapping if needed. If unload was incomplete, repeat the shared stop before restoring. Native disablement blocks auto-start, including after login; turning off TUI auto-start alone does not unload the job.
 - **Uninstall:** Set `headroom.enabled` to false, run `/headroom stop --shared` and confirm successful unload before removing the extension. Verify `launchctl print gui/$(id -u)/dev.ladislas.mypac.headroom` reports the service missing in the correct GUI domain. Remove only the confirmed mypac definition at `~/Library/Application Support/mypac/headroom/dev.ladislas.mypac.headroom.plist` and review any remaining service data before deleting it. The native disabled override remains until explicit managed wrap. Leave unrelated jobs and external proxies alone.
 

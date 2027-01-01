@@ -51,12 +51,13 @@ test("wrap CLI overrides recover from invalid env overrides", () => {
 
 test("builds provider overrides for supported Pi providers", () => {
 	const options = { apiKey: "test", reasoning: "high", transport: "websocket" };
-	const overrides = buildProviderOverrides(8787, "127.0.0.1", (...args) => args);
+	const overrides = buildProviderOverrides(8787, "/fixture", (...args) => args);
 	const [{ config }, ...others] = overrides;
 	const model = { api: config.api };
 	const context = { messages: [] };
 	assert.deepEqual(config.streamSimple(model, context, options), [model, context, { ...options, transport: "sse" }]);
 	assert.equal(options.transport, "websocket");
+	assert.match(config.headers["x-headroom-project-id"], /^[a-f0-9]{64}$/);
 	assert.equal(config.api, "openai-codex-responses");
 	assert.equal(config.baseUrl, "http://127.0.0.1:8787/v1");
 	assert.deepEqual(others, [

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { zstdDecompressSync } from "node:zlib";
+import { createAgentSessionServices, createAgentSessionFromServices, SessionManager } from "@earendil-works/pi-coding-agent";
 import { health } from "../headroom/launch-agent.ts";
 import { probeRequest } from "../headroom/probe-connection.mjs";
 
@@ -76,12 +77,12 @@ basicConstraints=CA:TRUE
 	async function inspect() {
 		const status = await health(port);
 		if (child.exitCode === null && !child.signalCode && status?.ready && status.config.pid === child.pid) {
-			assert.equal(status.version, "0.46.0");
+			assert.equal(status.version, "0.47.0");
 			return endpoint;
 		}
 	}
 	for (let i = 0; i < 200; i++) {
-		if (await inspect()) return (path, init) => probeRequest(endpoint, inspect, path, init);
+		if (await inspect()) return { port, request: (path, init) => probeRequest(endpoint, inspect, path, init) };
 		await sleep(150);
 	}
 	throw Error("Disposable Headroom not ready");
@@ -93,10 +94,10 @@ function toolContext(model, output) {
 		tools: [{ name, description: "Return the complete inventory of all warehouses. ".repeat(25), parameters: { type: "object", properties: {} } }],
 		messages: [
 			{ role: "user", content: "Check the inventory for missing items", timestamp: 1 },
-			{ role: "assistant", provider: model.provider, api: model.api, model: model.id, stopReason: "toolUse", timestamp: 2,
+			{ role: "assistant", provider: model.provider, api: model.api, model: model.id, stopReason: "toolUse", usage: { totalTokens: 1 }, timestamp: 2,
 				content: [{ type: "toolCall", name, id: "call_stock|fc_stock", arguments: {} }] },
 			{ role: "toolResult", toolName: name, toolCallId: "call_stock|fc_stock", isError: false, timestamp: 3, content: [{ type: "text", text: output }] },
-			{ role: "assistant", provider: model.provider, api: model.api, model: model.id, stopReason: "stop", timestamp: 4, content: [{ type: "text", text: "Checked." }] },
+			{ role: "assistant", provider: model.provider, api: model.api, model: model.id, stopReason: "stop", usage: { totalTokens: 1 }, timestamp: 4, content: [{ type: "text", text: "Checked." }] },
 			{ role: "user", content: "Which items are out of stock?", timestamp: 5 },
 		],
 	};
@@ -108,17 +109,95 @@ function toolCall(name, args) {
 		.map(type => `data: ${JSON.stringify({ type, output_index: 0, item })}\n\n`).join("") + done;
 }
 
+function inventory() {
+	return Array.from({ length: 1200 }, (_, i) =>
+		`2026-01-01 10:00:00 ${i === 318 ? "ERROR Missing item" : "INFO Finished processing item"} sku=${i} warehouse=North status=checked`).join("\n");
+}
+
+async function readBody(req) {
+	const chunks = [];
+	for await (const chunk of req) chunks.push(chunk);
+	const raw = Buffer.concat(chunks);
+	return JSON.parse(req.headers["content-encoding"] === "zstd" ? zstdDecompressSync(raw) : raw);
+}
+
+export async function ordinary(t, dir, extension) {
+	const { port } = await start(t, receive);
+	const output = inventory();
+	let projectId;
+	const requests = [];
+	async function receive(req, res) {
+		assert.equal(req.url, path);
+		const body = await readBody(req);
+		assert.equal(body.stream, true);
+		assert.equal(req.headers["chatgpt-account-id"], "Fixture");
+		assert.equal(req.headers["x-headroom-project-id"], undefined);
+		assert.equal(req.headers["x-headroom-cwd"], undefined);
+		const wire = JSON.stringify([req.headers, body]);
+		assert.ok(!wire.includes(dir) && !wire.includes(projectId));
+		requests.push(body);
+		const value = body.input.find(item => item.type === "function_call_output").output;
+		const hash = /(?:<<ccr:|Retrieve (?:more|original): hash=)([a-f0-9]+)/.exec(value)?.[1];
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		res.end(requests.length === 1 && hash ? toolCall("headroom_retrieve", { hash }) : done);
+	}
+
+	const claim = { "https://api.openai.com/auth": { chatgpt_account_id: "Fixture" } };
+	const access = `synthetic.${Buffer.from(JSON.stringify(claim)).toString("base64url")}.test`;
+	writeFileSync(join(dir, "auth.json"), JSON.stringify({
+		"openai-codex": { type: "oauth", accountId: "Fixture", access, refresh: "synthetic", expires: Date.now() + 3600000 },
+	}));
+	const original = globalThis.fetch;
+	t.mock.method(globalThis, "fetch", (url, init) => {
+		assert.equal(new URL(url).origin, `http://${host}:${port}`);
+		if (init?.method === "POST") {
+			const headers = new Headers(init.headers);
+			projectId = headers.get("x-headroom-project-id");
+			assert.match(projectId, /^[a-f0-9]{64}$/);
+			assert.ok(!headers.has("x-headroom-cwd"));
+		}
+		return original(url, init);
+	});
+	const services = await createAgentSessionServices({ cwd: dir, agentDir: dir, resourceLoaderOptions: {
+		additionalExtensionPaths: [extension], noSkills: true, noPromptTemplates: true, noThemes: true,
+	} });
+	assert.deepEqual(services.resourceLoader.getExtensions().errors, []);
+	const [model] = await services.modelRuntime.getAvailable("openai-codex");
+	const { session } = await createAgentSessionFromServices({ services, model, sessionManager: SessionManager.inMemory(dir), noTools: true });
+	t.after(async () => {
+		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		session.dispose();
+		await services.modelRuntime.dispose();
+	});
+	await session.bindExtensions({ mode: "tui", uiContext: {
+		notify() {}, theme: { fg: (_, text) => text }, setStatus() {}, setWorkingMessage() {}, setWorkingVisible() {},
+	} });
+	await session.prompt(`/headroom wrap --external --port ${port}`);
+	assert.equal(session.model.baseUrl, `http://${host}:${port}/v1`);
+	const result = await session.modelRuntime.completeSimple(session.model, toolContext(session.model, output), { sessionId: session.sessionId });
+	assert.equal(result.stopReason, "stop", result.errorMessage);
+	assert.ok(!result.content.some(item => item.type === "toolCall"));
+	assert.ok(projectId);
+	assert.equal(requests.length, 2);
+	const [first, continuation] = requests;
+	assert.ok(first.tools.some(tool => tool.name === "headroom_retrieve"));
+	assert.ok(first.input.some(item => item.tools?.some(tool => tool.name === "inventory")));
+	const compressed = first.input.find(item => item.type === "function_call_output").output;
+	assert.match(compressed, /ERROR Missing item sku=318/);
+	assert.ok(Buffer.byteLength(compressed) < Buffer.byteLength(output));
+	const retrieval = continuation.input.find(item => item.type === "function_call_output" && item.call_id === "call_test");
+	const recovered = JSON.parse(retrieval.output).original_content;
+	assert.ok(Buffer.from(recovered).equals(Buffer.from(output)), "CCR continuation must restore every byte");
+	t.diagnostic(`Inventory UTF-8 bytes: ${Buffer.byteLength(output)} -> ${Buffer.byteLength(compressed)} -> ${Buffer.byteLength(recovered)}`);
+}
+
 export async function validate(t, { session, runtime, model, tokens }) {
 	const received = [];
 	const limited = Promise.withResolvers();
 	const retried = Promise.withResolvers();
 	const release = Promise.withResolvers();
-	let hash;
 	async function receive(req, res) {
-		const chunks = [];
-		for await (const chunk of req) chunks.push(chunk);
-		const raw = Buffer.concat(chunks);
-		const body = JSON.parse(req.headers["content-encoding"] === "zstd" ? zstdDecompressSync(raw) : raw);
+		const body = await readBody(req);
 		const id = req.headers["chatgpt-account-id"];
 		assert.equal(req.url, path);
 		assert.equal(req.method, "POST");
@@ -139,13 +218,10 @@ export async function validate(t, { session, runtime, model, tokens }) {
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		if (id === "Work") return res.end(toolCall("inventory", {}));
 		if (input.includes("interrupt-only")) return res.end('data: {"type":"response.created","response":{"id":"fixture"}}\n\n');
-		const output = body.input.find(item => item.type === "function_call_output")?.output;
-		hash = /(?:<<ccr:|Retrieve (?:more|original): hash=)([a-f0-9]+)/.exec(output)?.[1];
-		// Even if not advertised, ask for the actual marker to test interception.
-		res.end(hash ? toolCall("headroom_retrieve", { hash }) : done);
+		res.end(done);
 	}
 	t.after(release.resolve);
-	const proxy = await start(t, receive);
+	const { request: proxy } = await start(t, receive);
 	const direct = createServer(receive);
 	const port = await listen(direct);
 	t.after(() => { direct.close(); direct.closeAllConnections(); });
@@ -187,33 +263,21 @@ export async function validate(t, { session, runtime, model, tokens }) {
 	assert.match(JSON.stringify(received[1].body.input), /personal-only/);
 	release.resolve();
 
-	const output = Array.from({ length: 1200 }, (_, i) =>
-		`2026-01-01 10:00:00 ${i === 318 ? "ERROR Missing item" : "INFO Finished processing item"} sku=${i} warehouse=North status=checked`).join("\n");
+	const output = inventory();
 	const input = toolContext(model, output);
 	bypass = true;
 	const baseline = await runtime.complete(model, input);
 	assert.equal(baseline.stopReason, "stop", baseline.errorMessage);
 	bypass = false;
 	const proxied = await runtime.complete(model, input);
-	assert.ok(hash, "Expected a real CCR marker");
-	const [before, after] = received.slice(3).map(({ body }) => body.input.find(item => item.type === "function_call_output").output);
-	assert.equal(before, output);
-	assert.ok(Buffer.byteLength(after) < Buffer.byteLength(before));
-	assert.match(after, /ERROR Missing item sku=318/);
-	const tools = received.slice(3).map(({ body }) => [...(body.tools ?? []), ...body.input.flatMap(item => item.tools ?? [])]);
-	const schema = tools.map(items => Buffer.byteLength(JSON.stringify(items)));
-	t.diagnostic(`Tool schema bytes: ${schema.join(" -> ")}; output bytes: ${Buffer.byteLength(before)} -> ${Buffer.byteLength(after)}`);
-
-	// Negative rollout evidence on 0.46.0: store recovery is not SSE recovery.
-	const stored = await proxy(`/v1/retrieve/${hash}`, { method: "GET" });
-	assert.equal(stored.status, 200);
-	assert.ok((await stored.json()).original_content === output, "Original log must be retrievable");
-	assert.ok(tools[1].some(item => item.name === "inventory"));
-	assert.ok(!tools[1].some(item => item.name === "headroom_retrieve"));
-	assert.equal(proxied.stopReason, "toolUse", proxied.errorMessage);
-	assert.equal(proxied.content[0].name, "headroom_retrieve");
-	assert.deepEqual(proxied.content[0].arguments, { hash });
-	t.diagnostic("CCR store matched; retrieval not advertised or intercepted on Codex SSE. Rollout blocked.");
+	assert.equal(proxied.stopReason, "stop", proxied.errorMessage);
+	// No trusted project metadata on the substituted direct route: 0.47 must pass through intact.
+	for (const { body } of received.slice(3)) {
+		const value = body.input.find(item => item.type === "function_call_output").output;
+		assert.ok(value === output, "Expected unmodified inventory");
+		assert.ok(!body.tools?.some(tool => tool.name === "headroom_retrieve"));
+	}
+	t.diagnostic(`No project identity: ${Buffer.byteLength(output)} UTF-8 bytes intact`);
 
 	for (bypass of [true, false]) {
 		const interrupted = await runtime.completeSimple(model, context("interrupt-only"));

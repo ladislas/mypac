@@ -67,6 +67,7 @@ function createHarness(harnessOptions = {}) {
 		async stop() { this.endpoint = undefined; },
 	};
 	const ctx = {
+		cwd: "/fixture",
 		modelRegistry,
 		mode: harnessOptions.mode ?? "tui",
 		hasUI: harnessOptions.hasUI ?? true,
