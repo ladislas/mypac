@@ -23,10 +23,6 @@ function jsonl(records) {
 	return records.map((record) => (typeof record === "string" ? record : JSON.stringify(record))).join("\n") + "\n";
 }
 
-function stripMarkdownLinks(text) {
-	return text.replace(/\[([^\]]+)\]\([^\)]+\)/g, "$1");
-}
-
 test("parseSessionStartFromFilename reads Pi session filename timestamps", () => {
 	assert.equal(
 		parseSessionStartFromFilename("2026-02-02T21-52-28-774Z_abc.jsonl")?.toISOString(),
@@ -571,7 +567,7 @@ test("formatCompactBreakdownReport leads with overview, insights, bars, and outl
 		assert.match(text, /Cost by directory · 30d spend share/);
 		assert.match(text, /~\/dev\/project\s+\$18\.00\s+█+/);
 		assert.match(text, /Outliers · 7d/);
-		assert.match(text, /Most expensive session: \$10\.00 · one · project · project/);
+		assert.match(text, /Most expensive session: \$10\.00 · unknown · project/);
 		assert.match(text, /Top 3 sessions: \$20\.00 · 100\.0% of 7d cost/);
 		assert.match(text, /Main cost center: ~\/dev\/project · 85\.7% of 30d spend/);
 		assert.doesNotMatch(text, /^🔴 \$10\.00\s+2026-05-20/m);
@@ -640,10 +636,11 @@ test("formatCompactBreakdownReport adds readable drill-down sections below the d
 		}
 
 		const report = await analyzeSessionDirectory({ root, now: day("2026-05-22T12:00:00.000Z") });
-		const text = stripMarkdownLinks(formatCompactBreakdownReport(report, { homeDir: "/Users/alice", color: false }));
+		const text = formatCompactBreakdownReport(report, { homeDir: "/Users/alice", color: false });
 
-		assert.match(text, /Session drill-down · 7d · top 5 by cost\nCost\s+Date\s+ID\s+Msgs\s+Tokens\s+Main model\s+Title/);
-		assert.match(text, /\$16\.92\s+2026-05-20\s+019e50ce…b09d05\s+120\s+18\.4M\s+gpt-5\.5\s+mypac · lwot - issue #279/);
+		assert.match(text, /Session drill-down · 7d · top 5 by cost\nCost\s+Date\s+ID\s+Msgs\s+Tokens\s+Main model\s+Project/);
+		assert.match(text, /\$16\.92\s+2026-05-20\s+019e50ce…b09d05\s+120\s+18\.4M\s+gpt-5\.5\s+mypac$/m);
+		assert.doesNotMatch(text, /issue #|Other implementation/);
 		assert.match(text, /Model drill-down · 30d · top 5 by cost\nModel\s+Sessions\s+Msgs\s+Tokens\s+Cost\s+\$\/msg\s+\$\/1M tok/);
 		assert.match(text, /openai-codex\/gpt-5\.5\s+2\s+200\s+31\.5M\s+\$30\.74\s+\$0\.1537\s+\$0\.98/);
 		assert.match(text, /Directory drill-down · 30d · top 5 by cost\nDirectory\s+Sessions\s+Msgs\s+Tokens\s+Cost\s+Avg\/session/);
@@ -796,7 +793,8 @@ test("formatCompactBreakdownReport groups git worktrees under the canonical repo
 
 		assert.match(directoryRow ?? "", /^~\/dev\/ladislas\/mypac\s+2\s+2\s+3,000\s+\$15\.00\s+\$7\.50/);
 		assert.doesNotMatch(text, /feature-280-focused-session-statistics\s+2\s+2\s+3,000/);
-		assert.match(sessionRow ?? "", /feature worktree session/);
+		assert.match(sessionRow ?? "", /mypac/);
+		assert.doesNotMatch(text, /feature worktree session/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -865,7 +863,7 @@ test("formatCompactBreakdownReport renders identifiable outliers without full JS
 			]),
 		);
 		await writeFile(
-			join(root, "2026-05-21T10-00-00-000Z_019e4ad9-1111-2222-3333-4444443d00c.jsonl"),
+			join(root, "2026-05-21T10-00-00-000Z_019e4ad9-1111-2222-3333-44444443d00c.jsonl"),
 			jsonl([
 				{ type: "session", timestamp: "2026-05-21T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
 				{ type: "message", message: { role: "user", content: "Footer token budget indicators" } },
@@ -873,7 +871,7 @@ test("formatCompactBreakdownReport renders identifiable outliers without full JS
 			]),
 		);
 		await writeFile(
-			join(root, "2026-05-22T10-00-00-000Z_019e459d-1111-2222-3333-444444fc1d9.jsonl"),
+			join(root, "2026-05-22T10-00-00-000Z_019e459d-1111-2222-3333-4444444fc1d9.jsonl"),
 			jsonl([
 				{ type: "session", timestamp: "2026-05-22T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
 				{ type: "session_info", name: longTitle },
@@ -890,11 +888,12 @@ test("formatCompactBreakdownReport renders identifiable outliers without full JS
 		];
 		const sessionRows = text.split("\n").filter((line) => line.startsWith("$") && line.includes("019e"));
 
-		assert.match(outlierLines[0], /Most expensive session: \$16\.92 · 019e50ce…b09d05 · project · Add compact cost report/);
+		assert.match(outlierLines[0], /Most expensive session: \$16\.92 · 019e50ce…b09d05 · project$/);
 		assert.match(outlierLines[1], /Top 3 sessions: \$43\.02 · 100\.0% of 7d cost/);
 		assert.match(outlierLines[2], /Main cost center: ~\/dev\/project · 100\.0% of 30d spend/);
 		assert.doesNotMatch(text, /^🔴 \$16\.92\s+2026-05-20/m);
-		assert.match(sessionRows[2], /\$12\.28\s+2026-05-22\s+019e459d…4fc1d9\s+1\s+100\s+gpt-5\.5\s+project · This is an extremely long…/);
+		assert.match(sessionRows[2], /\$12\.28\s+2026-05-22\s+019e459d…4fc1d9\s+1\s+100\s+gpt-5\.5\s+project$/);
+		assert.doesNotMatch(text, /Add compact|Footer token|extremely long/);
 		assert.ok(sessionRows.every((line) => line.length <= 120));
 		assert.doesNotMatch(text, /\.jsonl/);
 		assert.doesNotMatch(text, /\/Users\/alice\/dev\/project/);
@@ -903,117 +902,21 @@ test("formatCompactBreakdownReport renders identifiable outliers without full JS
 	}
 });
 
-test("formatCompactBreakdownReport summarizes GitHub issue URLs in outlier titles", async () => {
+test("neither report uses names, prompt links or arbitrary filename suffixes as identifiers", async (t) => {
 	const root = await mkdtemp(join(tmpdir(), "session-breakdown-"));
-	try {
-		await writeFile(
-			join(root, "2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl"),
-			jsonl([
-				{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
-				{ type: "message", message: { role: "user", content: "lwot - https://github.com/ladislas/mypac/issues/280" } },
-				{ type: "message", provider: "openai-codex", model: "gpt-5.5", usage: { totalTokens: 100, cost: { total: 16.92 } } },
-			]),
-		);
-		await writeFile(
-			join(root, "2026-05-21T10-00-00-000Z_019e4ad9-1111-2222-3333-444444b3d00c.jsonl"),
-			jsonl([
-				{ type: "session", timestamp: "2026-05-21T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
-				{ type: "message", message: { role: "user", content: "issue #265: Footer token budget indicators" } },
-				{ type: "message", provider: "openai-codex", model: "gpt-5.5", usage: { totalTokens: 100, cost: { total: 13.82 } } },
-			]),
-		);
-
-		const report = await analyzeSessionDirectory({ root, now: day("2026-05-22T12:00:00.000Z") });
-		const text = formatCompactBreakdownReport(report, { homeDir: "/Users/alice", color: false });
-		const outlierLine = text.split("\n").find((line) => line.includes("Most expensive session"));
-		const sessionRows = text.split("\n").filter((line) => line.startsWith("$") && line.includes("019e"));
-
-		assert.equal(stripMarkdownLinks(outlierLine ?? ""), " 🔴 Most expensive session: $16.92 · 019e50ce…b09d05 · project · lwot - issue #280");
-		assert.match(outlierLine ?? "", /\[issue #280\]\(https:\/\/github\.com\/ladislas\/mypac\/issues\/280\)/);
-		assert.match(stripMarkdownLinks(sessionRows[0] ?? ""), /^\$16\.92\s+2026-05-20\s+019e50ce…b09d05\s+2\s+100\s+gpt-5\.5\s+project · lwot - issue #280$/);
-		assert.match(sessionRows[0] ?? "", /\[issue #280\]\(https:\/\/github\.com\/ladislas\/mypac\/issues\/280\)/);
-		assert.match(stripMarkdownLinks(sessionRows[1] ?? ""), /^\$13\.82\s+2026-05-21\s+019e4ad9…b3d00c\s+2\s+100\s+gpt-5\.5\s+project · issue #265 - Footer token…$/);
-		assert.ok(sessionRows.every((line) => !line.includes(".jsonl")));
-		assert.ok(sessionRows.every((line) => !/github\.com\/ladislas\/mypac\/issues\/\d+\s+-/.test(line)));
-	} finally {
-		await rm(root, { recursive: true, force: true });
+	t.after(() => rm(root, { recursive: true, force: true }));
+	await writeFile(join(root, "2026-05-20T10-00-00-000Z_private-slug.jsonl"), jsonl([
+		{ type: "session", timestamp: "2026-05-20T10:00:00.000Z" },
+		{ type: "session_info", name: "lwot - issue #265" },
+		{ type: "message", message: { role: "user", content: "https://github.com/ladislas/mypac/issues/280" } },
+		{ type: "message", model: "test-model", usage: { totalTokens: 100, cost: { total: 16.92 } } },
+	]));
+	const report = await analyzeSessionDirectory({ root, now: day("2026-05-22T12:00:00.000Z"), lifetime: true });
+	for (const format of [formatCompactBreakdownReport, formatLifetimeReport]) {
+		const text = format(report, { color: false });
+		assert.match(text, /\$16\.92\s+2026-05-20\s+unknown/);
+		assert.doesNotMatch(text, /private|slug|lwot|issue|github/);
 	}
-});
-
-test("parseSessionLines cleans compact fallback titles from GitHub issue URLs", () => {
-	const cases = [
-		["github.com/ladislas/mypac/issues/279", "issue #279"],
-		["github.com/ladislas/mypac/issues/279%20-%20compact%20session%20breakdown", "issue #279"],
-		["https://github.com/ladislas/mypac/issues/279 - compact session breakdown", "issue #279"],
-		["github.com/ladislas/mypac/issues/279%20-%20Add%20compact%20cost%20report", "issue #279"],
-		["lwot - github.com/ladislas/mypac/issues/279%20-%20-%20additional%20notes", "lwot - issue #279"],
-		["lwot - github.com/ladislas/mypac/issues/279%20-%20Add%20compact%20cost%20report", "lwot - issue #279"],
-		["lwot - github.com/ladislas/mypac/issues/279%ZZ", "lwot - issue #279"],
-		["lwot - issue #265", "lwot - issue #265"],
-	];
-
-	for (const [input, expected] of cases) {
-		const parsed = parseSessionLines(
-			jsonl([
-				{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
-				{ type: "message", message: { role: "user", content: input } },
-			]),
-			"2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl",
-		);
-		assert.equal(stripMarkdownLinks(parsed?.title ?? ""), expected);
-		assert.doesNotMatch(parsed?.title ?? "", /github\.com\/ladislas\/mypac\/issues\/279(?:%|\s|-)/);
-	}
-});
-
-test("parseSessionLines cleans explicit session titles from GitHub issue URLs", () => {
-	const parsed = parseSessionLines(
-		jsonl([
-			{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/project" },
-			{ type: "session_info", name: "lwot - github.com/ladislas/mypac/issues/279%20-%20Add%20compact%20cost%20report" },
-		]),
-		"2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl",
-	);
-
-	assert.equal(stripMarkdownLinks(parsed?.title ?? ""), "lwot - issue #279");
-	assert.doesNotMatch(parsed?.title ?? "", /github\.com\/ladislas\/mypac\/issues\/279(?:%|\s|-)/);
-});
-
-test("parseSessionLines links bare issue refs using inferred cwd repo", () => {
-	const parsed = parseSessionLines(
-		jsonl([
-			{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/worktrees/ladislas/mypac/feature-thing" },
-			{ type: "session_info", name: "lwot - issue #265" },
-		]),
-		"2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl",
-	);
-
-	assert.equal(stripMarkdownLinks(parsed?.title ?? ""), "lwot - issue #265");
-	assert.match(parsed?.title ?? "", /\[issue #265\]\(https:\/\/github\.com\/ladislas\/mypac\/issues\/265\)/);
-});
-
-test("parseSessionLines does not infer GitHub repos from flat dev project subdirectories", () => {
-	const parsed = parseSessionLines(
-		jsonl([
-			{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/project/src" },
-			{ type: "session_info", name: "issue #280" },
-		]),
-		"2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl",
-	);
-
-	assert.equal(parsed?.title, "issue #280");
-	assert.doesNotMatch(parsed?.title ?? "", /github\.com\/project\/src\/issues\/280/);
-});
-
-test("parseSessionLines can infer GitHub repos from owner-matching home dev paths", () => {
-	const parsed = parseSessionLines(
-		jsonl([
-			{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/alice/project" },
-			{ type: "session_info", name: "issue #280" },
-		]),
-		"2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl",
-	);
-
-	assert.match(parsed?.title ?? "", /\[issue #280\]\(https:\/\/github\.com\/alice\/project\/issues\/280\)/);
 });
 
 test("formatCompactBreakdownReport classifies workflow from session filename, not cwd", async () => {
@@ -1056,30 +959,6 @@ test("formatCompactBreakdownReport does not classify preview filenames as review
 	}
 });
 
-test("formatCompactBreakdownReport does not truncate inside markdown issue links", async () => {
-	const root = await mkdtemp(join(tmpdir(), "session-breakdown-markdown-"));
-	try {
-		await writeFile(
-			join(root, "2026-05-20T10-00-00-000Z_019e50ce-6073-787c-b2c6-81913fb09d05.jsonl"),
-			jsonl([
-				{ type: "session", timestamp: "2026-05-20T10:00:00.000Z", cwd: "/Users/alice/dev/worktrees/ladislas/mypac/feature-thing" },
-				{ type: "session_info", name: "A compact report title with issue #280: additional details that force truncation" },
-				{ type: "message", provider: "openai-codex", model: "gpt-5.5", usage: { totalTokens: 100, cost: { total: 1 } } },
-			]),
-		);
-
-		const report = await analyzeSessionDirectory({ root, now: day("2026-05-22T12:00:00.000Z") });
-		const text = formatCompactBreakdownReport(report, { homeDir: "/Users/alice", color: false });
-		const row = text.split("\n").find((line) => line.startsWith("$1.00") && line.includes("019e50ce…b09d05"));
-
-		assert.ok(row);
-		assert.doesNotMatch(row, /\[issue #280\]\(https:\/\/github\.com\/ladislas\/mypac\/issues\/280…/);
-		assert.doesNotMatch(row, /github\.com\/ladislas\/mypac\/issues\/280[^)]*…/);
-	} finally {
-		await rm(root, { recursive: true, force: true });
-	}
-});
-
 test("formatCompactBreakdownReport displays inferred repo for outliers", async () => {
 	const root = await mkdtemp(join(tmpdir(), "session-breakdown-"));
 	try {
@@ -1096,8 +975,8 @@ test("formatCompactBreakdownReport displays inferred repo for outliers", async (
 		const text = formatCompactBreakdownReport(report, { homeDir: "/Users/alice", color: false });
 		const row = text.split("\n").find((line) => line.startsWith("$13.82") && line.includes("019e50ce…b09d05"));
 
-		assert.match(stripMarkdownLinks(row ?? ""), /^\$13\.82\s+2026-05-20\s+019e50ce…b09d05\s+2\s+100\s+gpt-5\.5\s+mypac · lwot - issue #265$/);
-		assert.match(row ?? "", /\[issue #265\]\(https:\/\/github\.com\/ladislas\/mypac\/issues\/265\)/);
+		assert.match(row ?? "", /^\$13\.82\s+2026-05-20\s+019e50ce…b09d05\s+2\s+100\s+gpt-5\.5\s+mypac$/);
+		assert.doesNotMatch(text, /issue #265|github\.com/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

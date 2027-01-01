@@ -22,7 +22,6 @@ type CwdKey = string;
 export interface ParsedSession {
 	filePath: string;
 	sessionId: string | null;
-	title: string | null;
 	repo: string | null;
 	startedAt: Date;
 	dayKey: string;
@@ -48,7 +47,6 @@ export interface ParsedSession {
 export interface CostSessionSummary {
 	filePath: string;
 	sessionId: string | null;
-	title: string | null;
 	repo: string | null;
 	cwd: string | null;
 	startedAt: Date;
@@ -172,36 +170,6 @@ function addDays(date: Date, days: number): Date {
 	return next;
 }
 
-function cleanTitle(value: string): string {
-	return value.replace(/\s+/g, " ").trim();
-}
-
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function extractTextContent(content: unknown): string | null {
-	if (typeof content === "string") return cleanTitle(content);
-	if (!Array.isArray(content)) return null;
-	const text = content
-		.filter((part) => typeof part === "object" && part !== null && (part as { type?: unknown }).type === "text")
-		.map((part) => String((part as { text?: unknown }).text ?? ""))
-		.join(" ");
-	return text.trim() ? cleanTitle(text) : null;
-}
-
-function safeDecodeText(text: string): string {
-	try {
-		return decodeURIComponent(text);
-	} catch {
-		return text.replace(/%20/g, " ");
-	}
-}
-
-function formatIssueLink(repo: string, issueNumber: string): string {
-	return `[issue #${issueNumber}](https://github.com/${repo}/issues/${issueNumber})`;
-}
-
 function repoBasename(repo: string | null): string | null {
 	if (!repo) return null;
 	return repo.split("/").filter(Boolean).pop() ?? null;
@@ -227,56 +195,6 @@ function inferDisplayRepo(session: { repo: string | null; cwd?: string | null })
 	return repoBasename(session.repo) ?? (session.cwd ? basename(session.cwd) : null);
 }
 
-function cleanupCompactSessionTitle(text: string): string {
-	const decoded = safeDecodeText(cleanTitle(text));
-	const issueUrl = decoded.match(/^(.*?)(?:https?:\/\/)?github\.com\/([^\s/]+)\/([^\s/]+)\/issues\/(\d+)(.*)$/i);
-	if (!issueUrl) return cleanTitle(decoded);
-
-	const prefix = cleanTitle(issueUrl[1].replace(/[-–—:]\s*$/, ""));
-	const issueLabel = formatIssueLink(`${issueUrl[2]}/${issueUrl[3]}`, issueUrl[4]);
-	return prefix ? `${prefix} - ${issueLabel}` : issueLabel;
-}
-
-function summarizeUserText(text: string, defaultRepo: string | null = null): string {
-	const cleaned = cleanupCompactSessionTitle(text);
-	if (cleaned !== cleanTitle(text)) return cleaned;
-
-	const issueTitle = cleaned.match(/^(.*?)(?:issue|#)\s*#?(\d+)\s*[:—-]\s*([^\n.]+)/i);
-	if (issueTitle?.[3]?.trim()) {
-		const prefix = cleanTitle(issueTitle[1].replace(/[-–—:]\s*$/, ""));
-		const label = `${defaultRepo ? formatIssueLink(defaultRepo, issueTitle[2]) : `issue #${issueTitle[2]}`} - ${cleanTitle(issueTitle[3])}`;
-		return prefix ? `${prefix} - ${label}` : label;
-	}
-
-	const issueUrl = cleaned.match(/(?:https?:\/\/)?github\.com\/([^\s/]+\/[^\s/]+)\/issues\/(\d+)/i);
-	if (issueUrl) return `issue #${issueUrl[2]}`;
-
-	const issueRef = cleaned.match(/^(.*?)(?:issue\s+#?|#)(\d+)\b/i);
-	if (issueRef) {
-		const prefix = cleanTitle(issueRef[1].replace(/[-–—:]\s*$/, ""));
-		const label = defaultRepo ? formatIssueLink(defaultRepo, issueRef[2]) : `issue #${issueRef[2]}`;
-		return prefix ? `${prefix} - ${label}` : label;
-	}
-
-	return cleanTitle(cleaned.replace(/(?:https?:\/\/)?github\.com\/\S+/gi, "").replace(/\s+/g, " ")) || cleaned;
-}
-
-function humanizeSlug(value: string): string {
-	return cleanTitle(
-		value
-			.replace(/\.jsonl$/, "")
-			.replace(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_/, "")
-			.replace(/[._-]+/g, " "),
-	);
-}
-
-function deriveFallbackTitle(state: Pick<ParsedPiSessionTelemetry, "firstUserText" | "cwd" | "filePath">): string | null {
-	if (state.firstUserText) return summarizeUserText(state.firstUserText, inferGitHubRepoFromPath(state.cwd));
-	if (state.cwd) return humanizeSlug(basename(state.cwd));
-	const title = humanizeSlug(basename(state.filePath));
-	return title || null;
-}
-
 function inferWorkflowType(session: ParsedSession): string {
 	const text = basename(session.filePath).toLowerCase();
 	if (/(^|[-_])(?:pac-)?llat([-_.]|$)/.test(text)) return "llat";
@@ -298,7 +216,6 @@ function toBreakdownSession(state: ParsedPiSessionTelemetry): ParsedSession | nu
 	return {
 		filePath: state.filePath,
 		sessionId: state.sessionId,
-		title: state.name ? summarizeUserText(state.name, repo) : deriveFallbackTitle(state),
 		repo,
 		startedAt: state.startedAt,
 		dayKey: toDayKey(state.startedAt),
@@ -441,7 +358,6 @@ function addSessionCore(range: RangeAggregate, session: ParsedSession): void {
 		range.topCostSessions.push({
 			filePath: session.filePath,
 			sessionId: session.sessionId,
-			title: session.title,
 			repo: session.repo,
 			cwd: session.cwd,
 			startedAt: session.startedAt,
@@ -753,7 +669,8 @@ function compactPathLabel(path: string, homeDir: string | undefined, maxLength =
 }
 
 function formatShortSessionId(id: string | null): string {
-	if (!id) return "unknown";
+	// Older files may supply arbitrary filename suffixes in place of an ID.
+	if (!id || !/^(?:[\da-f]{8,32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(id)) return "unknown";
 	return id.length <= 16 ? id : `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
 
@@ -763,19 +680,8 @@ function formatCompactModelName(model: string | null): string {
 	return name.replace(/^claude-/, "");
 }
 
-function normalizeTitleForRepo(title: string, repo: string | null): string {
-	const repoName = repoBasename(repo);
-	let normalized = title;
-	if (repo) normalized = normalized.replace(new RegExp(`^${escapeRegExp(repo)}\\s+`, "i"), "");
-	if (repoName) normalized = normalized.replace(new RegExp(`^${escapeRegExp(repoName)}\\s+`, "i"), "");
-	return cleanTitle(normalized.replace(/^[-–—:·]\s*/, ""));
-}
-
-function compactSessionTitle(session: CostSessionSummary, width: number): string {
-	const title = normalizeTitleForRepo(session.title ?? humanizeSlug(basename(session.filePath)), session.repo);
-	const repo = inferDisplayRepo(session);
-	const display = repo ? `${repo} · ${title}` : title;
-	return fitCell(display, width).trimEnd();
+function compactProject(session: CostSessionSummary, width: number): string {
+	return fitCell(inferDisplayRepo(session) ?? "unknown", width).trimEnd();
 }
 
 function formatOutlierSummary(range: RangeAggregate, options: { homeDir?: string; color: boolean; costCenterRange?: RangeAggregate }): string[] {
@@ -786,7 +692,7 @@ function formatOutlierSummary(range: RangeAggregate, options: { homeDir?: string
 	const costCenterRange = options.costCenterRange;
 	const mainCostCenter = costCenterRange ? sortMap(costCenterRange.cwdCost)[0] : undefined;
 	lines.push(
-		` ${colorize("🔴", "red", options.color)} Most expensive session: ${formatCost(mostExpensive.totalCost)} · ${formatShortSessionId(mostExpensive.sessionId)} · ${compactSessionTitle(mostExpensive, 56)}`,
+		` ${colorize("🔴", "red", options.color)} Most expensive session: ${formatCost(mostExpensive.totalCost)} · ${formatShortSessionId(mostExpensive.sessionId)} · ${compactProject(mostExpensive, 56)}`,
 		` 🎯 Top ${Math.min(5, range.topCostSessions.length)} sessions: ${formatCost(topFiveCost)} · ${formatPercent(range.totalCost > 0 ? topFiveCost / range.totalCost : 0)} of 7d cost`,
 	);
 	if (mainCostCenter && costCenterRange && costCenterRange.totalCost > 0) {
@@ -801,10 +707,10 @@ function formatOutlierSummary(range: RangeAggregate, options: { homeDir?: string
 function formatSessionDrillDown(range: RangeAggregate, color: boolean, label = "Session drill-down · 7d · top 5 by cost"): string[] {
 	const lines = [colorize(label, "bold", color)];
 	if (range.topCostSessions.length === 0) return [...lines, "  none"];
-	lines.push(`${padCell("Cost", 7)} ${padCell("Date", 10)} ${padCell("ID", 16)} ${padCell("Msgs", 5)} ${padCell("Tokens", 7)} ${padCell("Main model", 24)} Title`);
+	lines.push(`${padCell("Cost", 7)} ${padCell("Date", 10)} ${padCell("ID", 16)} ${padCell("Msgs", 5)} ${padCell("Tokens", 7)} ${padCell("Main model", 24)} Project`);
 	for (const session of range.topCostSessions.slice(0, 5)) {
 		lines.push(
-			`${padCell(formatCost(session.totalCost), 7)} ${formatDate(session.startedAt)} ${padCell(formatShortSessionId(session.sessionId), 16)} ${padCell(formatNumber(session.messages), 5)} ${padCell(formatNumber(session.tokens), 7)} ${compactCell(formatCompactModelName(session.mainModel), 24)} ${compactSessionTitle(session, 36)}`,
+			`${padCell(formatCost(session.totalCost), 7)} ${formatDate(session.startedAt)} ${padCell(formatShortSessionId(session.sessionId), 16)} ${padCell(formatNumber(session.messages), 5)} ${padCell(formatNumber(session.tokens), 7)} ${compactCell(formatCompactModelName(session.mainModel), 24)} ${compactProject(session, 36)}`,
 		);
 	}
 	return lines;
