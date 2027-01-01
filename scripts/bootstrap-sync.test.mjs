@@ -180,13 +180,13 @@ test("global environment owns each exact pin once with a closed phase", () => {
 	assert.equal(new Set(parsed.map(([, , specification]) => specification)).size, parsed.length);
 	assert.deepEqual(
 		parsed.filter(([phase]) => phase === "foundation").map(([, , specification]) => specification),
-		["node@24.20.0", "uv@0.12.6"],
+		["node@26.15.1", "uv@0.14.0"],
 	);
 	assert.deepEqual(
 		parsed.filter(([phase]) => phase === "application").map(([, , specification]) => specification),
 		[
-			"gh@2.98.0",
-			"aqua:max-sixty/worktrunk@0.75.0",
+			"gh@2.108.0",
+			"aqua:max-sixty/worktrunk@0.86.0",
 			"pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
 			"npm:agent-browser@0.34.0",
 		],
@@ -223,7 +223,7 @@ function createSyncFixture(t, suffix = "") {
 function installSyncCommands(
 	fixture,
 	{
-		uvVersion = "0.12.6",
+		uvVersion = "0.14.0",
 		wtMisePath = join(fixture.bin, "wt"),
 		npmMisePath = join(fixture.bin, "npm"),
 	} = {},
@@ -243,7 +243,7 @@ function installSyncCommands(
 		fixture,
 		"node",
 		`if [[ "\${1:-}" == "--version" ]]; then
-		echo "v24.20.0"
+		echo "v26.15.1"
 	elif [[ "\${1:-}" == */pi-computer-use/scripts/setup-helper.mjs ]]; then
 		true
 	else
@@ -256,11 +256,11 @@ function installSyncCommands(
 		"uv",
 		`[[ "\${1:-}" == "--version" ]] && echo "uv ${uvVersion}"`,
 	);
-	loggingCommand(fixture, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.98.0"');
+	loggingCommand(fixture, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.108.0"');
 	loggingCommand(
 		fixture,
 		"wt",
-		'[[ "${1:-}" == "--version" ]] && echo "wt 0.75.0"\n[[ "$*" == "list --format=json" ]] && echo "[]"',
+		'[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\n[[ "$*" == "list --format=json" ]] && echo "[]"',
 	);
 	loggingCommand(fixture, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"');
 	loggingCommand(fixture, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.34.0"');
@@ -291,7 +291,7 @@ function installRefreshDependentCommands(fixture) {
 		fixture,
 		"node",
 		`if [[ "\${1:-}" == "--version" ]]; then
-		echo "v24.20.0"
+		echo "v26.15.1"
 	elif [[ "\${1:-}" == */pi-computer-use/scripts/setup-helper.mjs ]]; then
 		true
 	else
@@ -299,9 +299,9 @@ function installRefreshDependentCommands(fixture) {
 	fi`,
 	);
 	loggingCommand(fixture, "uname", "echo Darwin");
-	writeCommand(available, "uv", '[[ "${1:-}" == "--version" ]] && echo "uv 0.12.6"\ntrue');
-	writeCommand(available, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.98.0"\ntrue');
-	writeCommand(available, "wt", '[[ "${1:-}" == "--version" ]] && echo "wt 0.75.0"\ntrue');
+	writeCommand(available, "uv", '[[ "${1:-}" == "--version" ]] && echo "uv 0.14.0"\ntrue');
+	writeCommand(available, "gh", '[[ "${1:-}" == "--version" ]] && echo "gh version 2.108.0"\ntrue');
+	writeCommand(available, "wt", '[[ "${1:-}" == "--version" ]] && echo "wt 0.86.0"\ntrue');
 	writeCommand(available, "headroom", '[[ "${1:-}" == "--version" ]] && echo "headroom, version 0.46.0"\ntrue');
 	writeCommand(available, "agent-browser", '[[ "${1:-}" == "--version" ]] && echo "agent-browser 0.34.0"\ntrue');
 	writeCommand(
@@ -312,9 +312,9 @@ function installRefreshDependentCommands(fixture) {
 			`printf '\\t%s' "$@" >> ${JSON.stringify(fixture.log)}`,
 			`printf '\\n' >> ${JSON.stringify(fixture.log)}`,
 			'case "$*" in',
-			`  "use --global uv@0.12.6") cp ${JSON.stringify(join(available, "uv"))} ${JSON.stringify(join(toolsBin, "uv"))} ;;`,
-			`  "use --global gh@2.98.0") cp ${JSON.stringify(join(available, "gh"))} ${JSON.stringify(join(toolsBin, "gh"))} ;;`,
-			`  "use --global aqua:max-sixty/worktrunk@0.75.0") cp ${JSON.stringify(join(available, "wt"))} ${JSON.stringify(join(toolsBin, "wt"))} ;;`,
+			`  "use --global uv@0.14.0") cp ${JSON.stringify(join(available, "uv"))} ${JSON.stringify(join(toolsBin, "uv"))} ;;`,
+			`  "use --global gh@2.108.0") cp ${JSON.stringify(join(available, "gh"))} ${JSON.stringify(join(toolsBin, "gh"))} ;;`,
+			`  "use --global aqua:max-sixty/worktrunk@0.86.0") cp ${JSON.stringify(join(available, "wt"))} ${JSON.stringify(join(toolsBin, "wt"))} ;;`,
 			`  "use --global pipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0") command -v uv >/dev/null; cp ${JSON.stringify(join(available, "headroom"))} ${JSON.stringify(join(toolsBin, "headroom"))} ;;`,
 			`  "use --global npm:agent-browser@0.34.0") cp ${JSON.stringify(join(available, "agent-browser"))} ${JSON.stringify(join(toolsBin, "agent-browser"))} ;;`,
 			`  "env -s bash") printf 'export PATH=%q\\n' ${JSON.stringify(`${toolsBin}:$PATH`)} ;;`,
@@ -395,7 +395,7 @@ test("sync rejects conflicting component pins before mutation", (t) => {
 	const fixture = createSyncFixture(t);
 	writeFileSync(
 		join(fixture.root, ".mise", "global-environment"),
-		"foundation mise node@24.20.0\nfoundation mise node@26.8.1\n",
+		"foundation mise node@26.15.1\nfoundation mise node@26.8.1\n",
 	);
 	installSyncCommands(fixture);
 
@@ -410,7 +410,7 @@ test("sync rejects an unknown phase before mutation", (t) => {
 	const fixture = createSyncFixture(t);
 	writeFileSync(
 		join(fixture.root, ".mise", "global-environment"),
-		"early mise node@24.20.0\n",
+		"early mise node@26.15.1\n",
 	);
 	installSyncCommands(fixture);
 
@@ -505,13 +505,13 @@ test("sync reconciles and verifies the pinned global environment from a checkout
 	);
 	// Tabs separate arguments, so the checkout path must reach Pi as one argument.
 	assert.deepEqual(readFileSync(fixture.log, "utf8").trim().split("\n"), [
-		"mise\tuse\t--global\tnode@24.20.0",
+		"mise\tuse\t--global\tnode@26.15.1",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\tuv@0.12.6",
+		"mise\tuse\t--global\tuv@0.14.0",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\tgh@2.98.0",
+		"mise\tuse\t--global\tgh@2.108.0",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\taqua:max-sixty/worktrunk@0.75.0",
+		"mise\tuse\t--global\taqua:max-sixty/worktrunk@0.86.0",
 		"mise\tenv\t-s\tbash",
 		"mise\tuse\t--global\tpipx:headroom-ai[extras=all,uvx_args=--python=3.13]@0.46.0",
 		"mise\tenv\t-s\tbash",
@@ -575,9 +575,9 @@ test("sync stops after foundation when Pi is missing", (t) => {
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /Pi is required/);
 	assert.deepEqual(readFileSync(fixture.log, "utf8").trim().split("\n"), [
-		"mise\tuse\t--global\tnode@24.20.0",
+		"mise\tuse\t--global\tnode@26.15.1",
 		"mise\tenv\t-s\tbash",
-		"mise\tuse\t--global\tuv@0.12.6",
+		"mise\tuse\t--global\tuv@0.14.0",
 		"mise\tenv\t-s\tbash",
 	]);
 });
@@ -598,7 +598,7 @@ test("sync rejects a shadowing non-mise Worktrunk executable", (t) => {
 	const fixture = createSyncFixture(t);
 	const miseOwnedBin = join(dirname(fixture.bin), "mise-owned");
 	mkdirSync(miseOwnedBin);
-	writeCommand(miseOwnedBin, "wt", 'echo "wt 0.75.0"');
+	writeCommand(miseOwnedBin, "wt", 'echo "wt 0.86.0"');
 	installSyncCommands(fixture, { wtMisePath: join(miseOwnedBin, "wt") });
 
 	const result = runSync(fixture, "verify");
@@ -629,11 +629,11 @@ test("sync refreshes PATH between ordered mise declarations", (t) => {
 test("sync verifies exact pins and checkout paths in native output", (t) => {
 	const fixture = createSyncFixture(t, " with spaces");
 	installSyncCommands(fixture);
-	loggingCommand(fixture, "wt", 'echo "wt v0.75.0"');
+	loggingCommand(fixture, "wt", 'echo "wt v0.86.0"');
 
 	function verify(gh, search, checkout) {
 		loggingCommand(fixture, "gh", `echo "gh version ${gh} (2026-08-20)"
-			echo "https://github.com/cli/cli/releases/tag/v2.98.0"`);
+			echo "https://github.com/cli/cli/releases/tag/v2.108.0"`);
 		loggingCommand(fixture, "pi", `if [[ "$1" == list ]]; then
 			printf '%s\\n' 'User packages:' '  npm:pi-agent-browser-native@0.5.0' \
 				'  npm:pi-codex-search@${search}' '  npm:@injaneity/pi-computer-use@0.5.1 (filtered)' \
@@ -642,17 +642,17 @@ test("sync verifies exact pins and checkout paths in native output", (t) => {
 		return runSync(fixture, "verify");
 	}
 
-	const exact = verify("2.98.0", "0.1.6", fixture.root);
+	const exact = verify("2.108.0", "0.1.6", fixture.root);
 	assert.equal(exact.status, 0, exact.stderr);
-	assert.equal(verify("2.98.0-rc.1", "0.1.6", fixture.root).status, 1);
+	assert.equal(verify("2.108.0-rc.1", "0.1.6", fixture.root).status, 1);
 	assert.equal(verify("2.98.1", "0.1.6", fixture.root).status, 1);
-	assert.equal(verify("2.98.0", "0.1.7", fixture.root).status, 1);
+	assert.equal(verify("2.108.0", "0.1.7", fixture.root).status, 1);
 
-	const missingPackage = verify("2.98.0", "0.1.60", fixture.root);
+	const missingPackage = verify("2.108.0", "0.1.60", fixture.root);
 	assert.equal(missingPackage.status, 1);
 	assert.match(missingPackage.stderr, /Missing Pi package: npm:pi-codex-search@0\.1\.6$/m);
 
-	const missingCheckout = verify("2.98.0", "0.1.6", `${fixture.root}-other`);
+	const missingCheckout = verify("2.108.0", "0.1.6", `${fixture.root}-other`);
 	assert.equal(missingCheckout.status, 1);
 	assert.ok(missingCheckout.stderr.includes(`Missing Pi checkout: ${fixture.root}\n`), missingCheckout.stderr);
 });
@@ -662,9 +662,9 @@ test("sync applies a changed checked-in version and remains safe to rerun", (t) 
 	const desiredState = join(fixture.root, ".mise", "global-environment");
 	writeFileSync(
 		desiredState,
-		readFileSync(desiredState, "utf8").replace("uv@0.12.6", "uv@0.12.7"),
+		readFileSync(desiredState, "utf8").replace("uv@0.14.0", "uv@0.14.1"),
 	);
-	installSyncCommands(fixture, { uvVersion: "0.12.7" });
+	installSyncCommands(fixture, { uvVersion: "0.14.1" });
 
 	const first = runSync(fixture);
 	const firstCommands = readFileSync(fixture.log, "utf8");
@@ -673,7 +673,7 @@ test("sync applies a changed checked-in version and remains safe to rerun", (t) 
 
 	assert.equal(first.status, 0, first.stderr);
 	assert.equal(second.status, 0, second.stderr);
-	assert.match(firstCommands, /mise\tuse\t--global\tuv@0\.12\.7/);
+	assert.match(firstCommands, /mise\tuse\t--global\tuv@0\.14\.1/);
 	assert.equal(allCommands, firstCommands.repeat(2));
 });
 
