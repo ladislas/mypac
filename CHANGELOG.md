@@ -67,6 +67,8 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Resolve the current mise-managed Headroom executable after `/headroom stop --shared` and `/headroom wrap`. Custom and legacy paths stay pinned unless you opt back in with `--bin headroom`. ([#689](https://github.com/ladislas/mypac/issues/689))
+
 - Patch transitive `ws` to 8.23.4 and disable the unnecessary `protobufjs` postinstall script in the checkout. ([#681](https://github.com/ladislas/mypac/issues/681))
 
 - Keep `/session-breakdown` reports out of new session history and model requests. Show project and session IDs instead of titles, filter legacy reports on replay, and cancel summaries that would include them. ([#660](https://github.com/ladislas/mypac/issues/660))

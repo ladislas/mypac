@@ -10,8 +10,10 @@ import {
 
 test("omitted managed settings inherit; explicit settings survive parsing", () => {
 	assert.deepEqual(parseHeadroomArgs("wrap", {}), { action: "wrap" });
+	assert.equal(parseHeadroomArgs("wrap", { HEADROOM_BIN: "/env" }).binary, "/env");
+	assert.equal(parseHeadroomArgs("wrap --bin headroom", { HEADROOM_BIN: "/env" }).binary, "headroom");
 	assert.deepEqual(parseHeadroomArgs('wrap --bin "/opt/my headroom" --port=9000', {
-		HEADROOM_MODE: "cache", HEADROOM_EXCLUDE_TOOLS: "read,foo",
+		HEADROOM_MODE: "cache", HEADROOM_BIN: "/env", HEADROOM_EXCLUDE_TOOLS: "read,foo",
 	}), { action: "wrap", binary: "/opt/my headroom", port: 9000, mode: "cache", exclusions: ["read", "foo"] });
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -106,6 +106,25 @@ test("disposable macOS LaunchAgent: races, conflict, crash and recovery", {
 		assert.deepEqual(await host.read(), previous);
 		await assert.rejects(lifecycle.ensure(), /disabled/);
 		assert.notEqual((await lifecycle.wrap({ mode: "cache" })).generation, recovered.generation);
+		await lifecycle.stop();
+		// Load an actual legacy plist, then opt back into mise without a path.
+		const saved = await host.read();
+		const legacy = { ...saved, id: randomUUID() };
+		delete legacy.binarySource;
+		await host.writeDefinition(legacy, saved);
+		const upgraded = join(dir, "upgraded");
+		await copyFile(saved.binary, upgraded);
+		simulatedOverrides.resolve = async () => upgraded;
+		await lifecycle.wrap();
+		assert.equal((await host.read()).binary, saved.binary);
+		await lifecycle.stop();
+		await lifecycle.wrap({ binary: "headroom" });
+		assert.equal((await host.read()).binary, upgraded);
+		await lifecycle.stop();
+		simulatedOverrides.resolve = host.resolve;
+		const restored = await lifecycle.wrap();
+		assert.equal((await host.read()).binary, saved.binary);
+		assert.equal(restored.version, saved.version);
 		await lifecycle.stop();
 		await lifecycle.remove();
 		assert.equal(await host.read(), undefined);
