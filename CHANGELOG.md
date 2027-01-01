@@ -67,6 +67,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Clarify that Pi saves a new slidedeck once and refines only a validated copy, leaving the original intact. ([#664](https://github.com/ladislas/mypac/issues/664))
 - Keep new `/context` and `/pac-setup-workflows` reports out of session history and model requests. Show them in Pi’s UI or on stderr without mixing them into machine-readable stdout. ([#663](https://github.com/ladislas/mypac/issues/663))
 - Make triage briefs optional and let `/pac-lwot` recover approved scope and exclusions from an issue URL. ([#662](https://github.com/ladislas/mypac/issues/662))
 - Use Pi’s current skill index for visible prompt routes. Run session review, review follow-ups and checkpoint helpers from the installed or linked package, not same-named project files. Keep the upstream registry in the project. ([#661](https://github.com/ladislas/mypac/issues/661))
