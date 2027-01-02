@@ -50,52 +50,39 @@ EOF
 	exit 1
 }
 
-check_pre_merge_commit() {
-	current_branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
-	if [ "$current_branch" != "main" ]; then
-		exit 0
+check_merge_range() {
+	commits=$(offending_commits_for_range "$1")
+	if [ -n "$commits" ]; then
+		printf 'Refusing to merge fixup! commits into main. Squash before retrying:\n%s\n' "$commits" >&2
+		exit 1
 	fi
-
-	if [ ! -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
-		exit 0
-	fi
-
-	offending_commits=""
-	while IFS= read -r merge_head; do
-		[ -n "$merge_head" ] || continue
-		commits=$(offending_commits_for_range HEAD.."$merge_head")
-		if [ -n "$commits" ]; then
-			offending_commits=${offending_commits}${commits}'
-'
-		fi
-	done < "$(git rev-parse --git-path MERGE_HEAD)"
-
-	if [ -z "$offending_commits" ]; then
-		exit 0
-	fi
-
-	cat >&2 <<EOF
-Refusing to merge fixup! commits into main.
-
-Squash these commits before merging, for example with:
-  git rebase --autosquash main
-
-Offending commits:
-$offending_commits
-EOF
-
-	exit 1
 }
 
-case "${1:-pre-merge-commit}" in
+case "${1:-}" in
 	pre-push)
 		check_pre_push
 		;;
-	pre-merge-commit)
-		check_pre_merge_commit
+	commit-msg)
+		merge_file=$(git rev-parse --git-path MERGE_HEAD)
+		[ -f "$merge_file" ] || exit 0
+		[ "$(git symbolic-ref --quiet HEAD)" = refs/heads/main ] || exit 0
+
+		tips=$(cat "$merge_file")
+		while IFS= read -r tip; do
+			check_merge_range "HEAD..${tip:?Missing incoming commit in MERGE_HEAD}"
+		done <<EOF
+$tips
+EOF
+		;;
+	worktrunk)
+		if [ "${2:?Missing Worktrunk merge target}" = main ]; then
+			check_merge_range "refs/heads/main..HEAD"
+		fi
 		;;
 	*)
-		echo "Usage: $0 [pre-merge-commit|pre-push]" >&2
+		echo "Usage: $0 commit-msg | worktrunk <target> | pre-push" >&2
 		exit 2
 		;;
 esac
+
+MISE_AUTO_INSTALL=false exec mise run pre-merge

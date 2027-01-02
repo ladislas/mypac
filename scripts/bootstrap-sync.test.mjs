@@ -428,6 +428,7 @@ test("sync setup refreshes stale hk hooks and rejects escaped newlines before co
   cpSync(hkConfigSource, join(fixture.root, ".config", "hk.pkl"));
   cpSync(hooksSource, join(fixture.root, ".mise", "tasks", "hooks.sh"));
   cpSync(messageCheckSource, join(fixture.root, "scripts", "check-commit-message.sh"));
+  cpSync(join(scriptsDir, "prevent-fixup-merge.sh"), join(fixture.root, "scripts", "prevent-fixup-merge.sh"));
   const hkVersion = readFileSync(configSource, "utf8").match(/^hk = "([^"]+)"/m)?.[1];
   assert.ok(hkVersion, "hk must be pinned in mise config");
   const run = (command, args, options) => {

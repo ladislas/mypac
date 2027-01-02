@@ -201,11 +201,20 @@ Commits use gitmoji subjects:
 
 See [`pac-commit`](../skills/pac-commit/SKILL.md) for staging, commit splitting, and hook guidance. Explicit `/pac-lwot` invocation authorizes delivery of actionable GitHub-backed work through a verified PR by default: scoped commits, push of the working branch, and PR creation or update. The on-demand [`PR_DELIVERY.md`](../skills/pac-commit/PR_DELIVERY.md) procedure owns publication, existing-PR reuse, remote checks, and the canonical final-report format. Explicit narrower instructions and stronger repository restrictions still apply; merge and force-push are not authorized.
 
-### Worktrunk pre-merge checks
+### Git and Worktrunk merge checks
 
-Run `mise run pre-merge` from a prepared checkout to reproduce the project hook offline. Every change gets Markdown and YAML lint, TypeScript checking, package contract, workflow routing and Pi schema tests, and two real Pi startup checks (load the checkout and reject a broken extension). Run just the startup checks with `npm test -- scripts/pi-runtime-smoke.test.mjs`.
+After pulling this change, run `mise run hooks` to refresh hk and remove the obsolete `pre-merge-commit` registration. Review and approve the changed Worktrunk project hook when prompted. Prepare the checkout **where the checks run** with the pinned mise tools and `npm ci`. The merge check does not install dependencies.
 
-Failure blocks local integration. It cannot prevent an earlier feature push: Worktrunk can rebase first, and the user pre-merge hook can publish before this project hook runs. The hook does not wait for CI. Before relying on green PR checks, confirm they cover the current head and base, not an earlier combination. Main CI runs after publication.
+- **Git** (including `git mmnoff` and manual `git merge --no-ff`): hk checks the message, then checks each incoming `HEAD..MERGE_HEAD` range on `main` and validates the merged checkout before committing. Ordinary commits, merges into other branches and Git fast-forwards do not run the task.
+- **Worktrunk** (including `wt mmnoff`): the project hook runs in the rebased feature worktree. For a merge into `main`, it checks local `main..HEAD` before running the task. Other targets retain the existing task.
+
+For either path into `main`, an incoming `fixup!` or an unreadable range stops the merge before the task starts.
+
+Run `mise run pre-merge` from a prepared checkout to reproduce the validation task offline (not the incoming commit check). Every change gets Markdown and YAML lint, TypeScript checking, package contract, workflow routing and Pi schema tests, and two real Pi startup checks (load the checkout and reject a broken extension). Run just the startup checks with `npm test -- scripts/pi-runtime-smoke.test.mjs`.
+
+**If a merge fails**, inspect `git status` first. For a pending Git merge, save any work you need, run `git merge --abort` on `main`, then switch back to the feature. Don't finish with a direct commit to protected `main`. For Worktrunk, stay in the feature worktree and check its rebased HEAD. Fix the failure or squash the reported fixups on the feature, refresh dependencies where needed and retry from a clean checkout with hooks enabled.
+
+Both shortcuts can publish the feature before validation. Check the remote tip and reconcile unexpected changes before retrying. If repair rewrote published history, only the user may republish with an explicit lease against the recorded remote tip. The hook does not wait for CI. Confirm green PR checks cover the current head and base; main CI runs after publication.
 
 **Before merging, run `mise run test` locally on the final tree** for any of the following:
 

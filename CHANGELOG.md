@@ -33,7 +33,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 - Upgrade `agent-browser` to 0.45.1 and `pi-agent-browser-native` to 0.9.101 together. Sync sets `ephemeral` mode, but neither it nor `fresh` guarantees sign-out. The extension no longer enforces cross-checkout restrictions on managed sessions and saved state. See [#686](https://github.com/ladislas/mypac/issues/686). Restart Pi after upgrading. ([#684](https://github.com/ladislas/mypac/issues/684))
 - Refresh the exact mise pins, including Node 26 and hk 2, and remove the markdownlint trust exception. Run `./scripts/install.sh` to update the checkout, global tools and hooks. ([#679](https://github.com/ladislas/mypac/issues/679))
 
-- Run a fixed offline-capable check before Worktrunk merges. See [when to run the full suite locally](docs/development.md#worktrunk-pre-merge-checks). ([#656](https://github.com/ladislas/mypac/issues/656))
+- Run a fixed offline-capable check before Worktrunk merges. See [when to run the full suite locally](docs/development.md#git-and-worktrunk-merge-checks). ([#656](https://github.com/ladislas/mypac/issues/656))
 
 - Keep the iTerm2 window open at an interactive zsh prompt in the selected worktree when Pi exits after `/pac-worktree` or `/pac-lwot-worktree`. ([#628](https://github.com/ladislas/mypac/issues/628))
 
@@ -70,6 +70,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Reject incoming `fixup!` commits before Git and Worktrunk merge into `main`, and run the same checks once per clean attempt. Refresh Git hooks with `mise run hooks`. ([#709](https://github.com/ladislas/mypac/issues/709))
 - Fix uv crashes when Pi inspects Bash commands with standalone assignments like `code=$?` or empty double quotes like `python -c ""`. ([#703](https://github.com/ladislas/mypac/issues/703))
 - Correct `pac-write-pi-prompts` guidance for no-argument commands and multiline input. Trailing `$@` keeps template text stable without guaranteeing cache reuse or savings. ([#670](https://github.com/ladislas/mypac/issues/670))
 - Allow requested fixups on eligible published PR commits and authorized ordinary pushes without granting permission to rewrite history. ([#667](https://github.com/ladislas/mypac/issues/667))

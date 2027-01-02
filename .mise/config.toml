@@ -8,7 +8,7 @@ yamllint = "1.38.0"
 test = "npm test"
 
 [tasks.pre-merge]
-description = "Run the fixed Worktrunk checks"
+description = "Run the fixed merge checks"
 run = [
   "mise run lint",
   "npm run typecheck",
