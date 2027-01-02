@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { installTitle } from "./title.ts";
 import { resolveProject } from "../../lib/project-display.ts";
 import { renderFooterLines, sumUsageFromEntries, type FooterProviderUsage } from "./helpers.ts";
 import { HEADROOM_FOOTER_STATE_EVENT, parseHeadroomFooterState, type HeadroomFooterState } from "../headroom/state.ts";
@@ -19,7 +20,7 @@ function isUsingSubscription(ctx: any): boolean {
 }
 
 export default function (pi: ExtensionAPI) {
-	let activeFooter: { selectProvider: (modelProvider: string | undefined) => void; dispose: () => void } | undefined;
+	let activeFooter: { title: ReturnType<typeof installTitle>; selectProvider: (modelProvider: string | undefined) => void; dispose: () => void } | undefined;
 	let headroomState: HeadroomFooterState = { status: "not_started" };
 
 	pi.on("session_start", (_event, ctx) => {
@@ -79,7 +80,11 @@ export default function (pi: ExtensionAPI) {
 				refreshUsage();
 				tui.requestRender();
 			});
-			const unsubscribeBranch = footerData.onBranchChange(() => tui.requestRender());
+			const title = installTitle(tui.terminal, theme, project, ctx.sessionManager, footerData);
+			const unsubscribeBranch = footerData.onBranchChange(() => {
+				title.refresh();
+				tui.requestRender();
+			});
 			const unsubscribeHeadroom = pi.events.on(HEADROOM_FOOTER_STATE_EVENT, (data) => {
 				const state = parseHeadroomFooterState(data);
 				if (!state) return;
@@ -93,11 +98,12 @@ export default function (pi: ExtensionAPI) {
 				requestId++;
 				clearInterval(refreshTimer);
 				unsubscribeBranch();
+				title.dispose();
 				unsubscribeHeadroom();
 				unsubscribeCodex();
 			}
 
-			activeFooter = { selectProvider, dispose };
+			activeFooter = { title, selectProvider, dispose };
 			selectProvider(ctx.model?.provider);
 			return {
 				dispose,
@@ -125,6 +131,11 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 
+	pi.on("agent_start", () => activeFooter?.title.start());
+	pi.on("agent_before_settle", event => activeFooter?.title.beforeSettle(event.outcome === "error"));
+	pi.on("agent_settled", event => activeFooter?.title.settle(event.aborted));
+	pi.on("ui_prompt_start", () => activeFooter?.title.prompt(true));
+	pi.on("ui_prompt_end", () => activeFooter?.title.prompt(false));
 	pi.on("model_select", (event) => activeFooter?.selectProvider(event.model?.provider));
 	pi.on("session_shutdown", () => activeFooter?.dispose());
 }

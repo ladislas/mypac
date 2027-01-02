@@ -43,6 +43,7 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 		getContextUsage: () => undefined,
 		sessionManager: sessionManager ?? {
 			getCwd: () => "/repo",
+			getBranch: () => [],
 			getSessionId: () => "abc123456789",
 			getSessionName: () => undefined,
 			getEntries: () => [],
@@ -60,7 +61,9 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 		getGitBranch: () => branch,
 		onBranchChange: callback => { onChange = callback; return () => { onChange = undefined; }; },
 	};
-	const tui = { requestRender: () => { renderRequests++; } };
+	const titles = [];
+	const setTitle = title => titles.push(title);
+	const tui = { terminal: { setTitle }, requestRender: () => { renderRequests++; } };
 	const theme = { fg: (_color, text) => text };
 
 	registerFooterExtension(pi);
@@ -68,7 +71,8 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 	const footer = footerFactory?.(tui, theme, footerData);
 
 	return {
-		eventBus, footer, footerCalls,
+		eventBus, footer, footerCalls, titles, setTitle, terminal: tui.terminal,
+		emit(type, data = {}) { events.get(type)?.({ type, ...data }, ctx); },
 		changeBranch(name) { branch = name; onChange?.(); },
 		get renderRequests() { return renderRequests; },
 		selectModel(provider) {
@@ -82,11 +86,71 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 	};
 }
 
+test("title replaces Pi startup and rename writes, follows the branch and releases the terminal", t => {
+	let name;
+	const h = createHarness("tui", {
+		getCwd: () => "/repo",
+		getBranch: () => [{ type: "message", message: { role: "user", content: "private" } }],
+		getSessionName: () => name,
+	});
+	t.after(() => h.shutdown());
+	h.terminal.setTitle("π - repo");
+	assert.deepEqual(h.titles, ["repo 💬 · main"]);
+	name = "lwot - issue #714";
+	h.terminal.setTitle("π - lwot - issue #714 - repo");
+	assert.equal(h.titles.at(-1), "repo 💬 · main · lwot #714");
+	h.changeBranch("me/feature/714");
+	assert.equal(h.titles.at(-1), "repo 💬 · feature/714 · lwot #714");
+	name = "manual\x07\x1b\u009c\nname";
+	h.changeBranch(null);
+	assert.equal(h.titles.at(-1), "repo 💬 · manual name");
+	name = undefined;
+	h.terminal.setTitle("π - repo");
+	assert.equal(h.titles.at(-1), "repo 💬");
+	h.shutdown();
+	assert.equal(h.terminal.setTitle, h.setTitle);
+});
+
+test("title stays working across retries and continuations, with temporary prompt overrides", t => {
+	const h = createHarness();
+	t.after(() => h.shutdown());
+	h.emit("agent_start");
+	h.emit("agent_end");
+	h.emit("agent_start");
+	h.emit("agent_before_settle", { outcome: "error", continue: true });
+	h.emit("agent_start");
+	h.emit("ui_prompt_start");
+	h.emit("ui_prompt_end");
+	h.emit("agent_before_settle", { outcome: "completed" });
+	h.emit("agent_settled", { aborted: false });
+	assert.deepEqual(h.titles, ["🌱", "⏳", "💬", "⏳", "💬"].map(icon => `repo ${icon} · main`));
+});
+
+test("only final errors stick; cancellation wins with or without a boundary", t => {
+	const h = createHarness();
+	t.after(() => h.shutdown());
+	h.emit("agent_start");
+	h.emit("agent_before_settle", { outcome: "error" });
+	assert.equal(h.titles.at(-1), "repo ⏳ · main");
+	h.emit("agent_settled", { aborted: false });
+	h.emit("ui_prompt_start");
+	h.emit("ui_prompt_end");
+	h.changeBranch("next");
+	assert.equal(h.titles.at(-1), "repo ❌ · next");
+	for (const boundary of [true, false]) {
+		h.emit("agent_start");
+		if (boundary) h.emit("agent_before_settle", { outcome: "error" });
+		h.emit("agent_settled", { aborted: true });
+		assert.equal(h.titles.at(-1), "repo 💬 · next");
+	}
+});
+
 test("footer refreshes the branch and session name without resolving the checkout again", t => {
 	let reads = 0;
 	let name;
 	const harness = createHarness("tui", {
 		getCwd: () => { reads++; return "/repo"; },
+		getBranch: () => [],
 		getSessionId: () => "123456789",
 		getSessionName: () => name,
 		getEntries: () => [],
@@ -243,12 +307,15 @@ for (const end of ["dispose", "shutdown"]) {
 	});
 }
 
-test("footer never starts quota requests in RPC or print mode", async (t) => {
+test("non-TUI modes never install titles or start quota requests", async (t) => {
 	const requests = await mockQuotaRequests(t);
-	for (const mode of ["rpc", "print"]) {
+	for (const mode of ["rpc", "print", "json"]) {
 		const harness = createHarness(mode, undefined, "openai-codex");
 		assert.equal(harness.footerCalls, 0);
 		assert.equal(harness.footer, undefined);
+		harness.emit("agent_start");
+		harness.emit("agent_settled", { aborted: false });
+		assert.deepEqual(harness.titles, []);
 		harness.selectModel("anthropic");
 	}
 	t.mock.timers.tick(5 * 60_000);

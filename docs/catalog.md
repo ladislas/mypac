@@ -8,7 +8,7 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | --- | --- | --- |
 | [`codex`](../extensions/codex/) | `/codex` (opt-in: `MYPAC_MANAGED_CODEX=1`) | Manage named Codex accounts, repository and global defaults, and session overrides. See [requirements](integrations.md#managed-codex-accounts-opt-in) and [limits](integrations.md#coverage-and-limits). |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
-| [`footer`](../extensions/footer/) | Footer | Color-coded project, short branch and `WT` for linked worktrees; session, model, context, cache, cost and provider usage |
+| [`footer`](../extensions/footer/) | Footer and [window title](#window-title) | Color-coded project, short branch and `WT` for linked worktrees; session, model, context, cache, cost and provider usage |
 | [`headroom`](../extensions/headroom/) | `/headroom` | Optional local Headroom proxy lifecycle and status |
 | [`notify`](../extensions/notify/) | `/notify-test`, background behavior | Terminal notifications with [assistant text previews](#notification-previews) |
 | [`pac-setup-workflows`](../extensions/pac-setup-workflows/) | `/pac-setup-workflows` | GitHub workflow label inspection and setup |
@@ -21,6 +21,15 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | [`uv`](../extensions/uv/) | `tool_call` (Bash) | Redirect Python workflows toward `uv` |
 | [`whimsical`](../extensions/whimsical/) | Background behavior | Rotating working messages while Pi runs |
 | [`pac-worktree`](../extensions/pac-worktree/) | `/pac-worktree`, `/pac-lwot-worktree` | Open issue, PR, scratch, and resumed Pi workspaces in iTerm; optionally submit `/pac-lwot` on launch |
+
+### Window title
+
+In regular and fullscreen Pi, `🟠 mypac ⏳ · feature/714 · lwot #714` puts the project and activity first. Linked worktrees share the checkout’s project color. Missing colors, branches and session names are omitted. Compact names are display-only; `/resume` still shows the saved name.
+
+- 🌱 New conversation, before the first user message.
+- ⏳ Working, including automatic retries and queued continuations.
+- 💬 Waiting for input, including a blocking dialog, a completed response or an interruption. This does not imply task success.
+- ❌ Final technical error after automatic recovery ends. Starting another run or changing sessions clears it.
 
 ### Notification previews
 
