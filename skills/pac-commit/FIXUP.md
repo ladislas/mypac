@@ -1,97 +1,35 @@
 # Fixup and history-rewrite workflows
 
-Read this reference only for an explicit fixup, amend, autosquash, reword, or other history-rewrite request. Apply the core staging, branch, hook, and reporting rules from `SKILL.md` throughout.
+Apply [pac-commit](SKILL.md) policy, verification, staging, hook and reporting rules throughout.
 
-## Safety contract
+## Determine what is authorized
 
-- A request to create a fixup or amend commit does not authorize autosquash or any other history rewrite.
-- Run autosquash or another rewrite only after the user explicitly asks for that rewrite.
-- Do not target a commit on the default branch or shared published history without the user's confirmed rewrite intent.
-- Force-push and history rewrite each require explicit user authorization. Preserve any stronger repository or user restriction or prohibition; a user-only force-push rule remains user-only.
-- If the user asks only for a fixup commit, create it, verify it, report it, and stop.
+- **Append:** A requested `fixup!` or `amend!` adds a child of HEAD. Neither changes the target. For a fixup-only request, verify and report the new commit and stop.
+- **Publish:** “Fixup and push” authorizes creation and an ordinary push to the intended working branch. Honor existing explicit grants within their scope (including `/pac-lwot` delivery for actionable GitHub work). Narrower instructions such as “local only” and stronger repository restrictions take precedence.
+- **Rewrite:** `git commit --amend` replaces HEAD immediately. Autosquash rebases and other history rewrites also require explicit authorization for that operation and range. Neither append nor push permission supplies it. Clarify an ambiguous “amend” before acting.
+- **Force push:** Requires separate explicit authorization. In mypac only the user may force push, even after an authorized rewrite.
 
-## Fixup commits
+## Check eligibility before editing, staging or committing
 
-Use a fixup when a small correction logically belongs in a known earlier local commit rather than as a standalone commit.
+1. Verify the repository, actual default and protected branches, current working branch and intended base. For PR work, match the open PR's head repository and branch to the checkout and verify its current head SHA equals or is an ancestor of local HEAD. Inspect any local commits ahead of it. Stop on a wrong, detached, default or protected working branch or uncertain PR identity.
+2. Inspect `git log --oneline <base>..HEAD` and `git show <sha>`. Resolve one commit that introduced the change being corrected. Confirm it is an ancestor of HEAD in the intended work and outside the base, default, protected and unrelated shared history. Check relevant refs with `git branch -a --contains <sha>` using current evidence. Reachability alone is not proof of scope.
+3. With those checks satisfied, a local-only commit or a commit already published on that same PR branch is eligible. If the target is ambiguous, ineligible or unverified, stop before mutation and report why. Ask for clarification when needed; never substitute a convenient commit or assume rewrite permission cures ineligibility.
 
-1. Identify and verify the target:
+## Append and verify
 
-   ```bash
-   git log --oneline
-   git show --stat <sha>
-   ```
+Inspect `git status --short`, `git diff --cached` and `git diff` before editing. Recheck the target and scope before committing if the branch or evidence changes. Preserve unrelated work and the original staged/unstaged split. Stop if overlapping edits or an unmerged index prevent safe isolation.
 
-2. Stage only the correction and verify the staged diff:
+- **Correction:** Verify the fix, stage only its explicit paths or hunks and inspect the staged diff. Use `git commit --fixup=<sha>` only when the index contains just the correction. With unrelated staged files, `git commit --only --fixup=<sha> -- <paths>` takes **whole working-tree files**; use it only if every change in those paths belongs to the fix. Otherwise stop if you cannot isolate the correction safely.
+- **Message-only reword:** Use `git commit --fixup=reword:<sha>` and edit the replacement message beneath the generated `amend!` subject. This ignores staged changes. The replacement takes effect only on a later autosquash.
 
-   ```bash
-   git add <explicit-files>
-   git diff --cached --stat
-   git diff --cached
-   ```
+Keep Git's generated subject, not a gitmoji replacement. Let hooks run. Check `git show --format=fuller HEAD`, parent, status and both diffs against the original state. Verify only the intended change was committed and unrelated work is intact. Report each commit and target SHA. Keep different targets and logical units separate.
 
-3. Create the fixup commit and let hooks run:
+## Publish only within scope
 
-   ```bash
-   git commit --fixup=<sha>
-   ```
+Verify the destination repository and ref, current remote head and all outgoing commits. Push only authorized work to the confirmed working branch with an ordinary fast-forward push (or authorized new branch creation). Verify the remote head against the intended local SHA. On divergence, rejection or failed verification, stop and report the blocker; do not infer permission to rebase, amend or force push. For authorized PR delivery follow [PR_DELIVERY.md](PR_DELIVERY.md).
 
-Git creates `fixup! <exact original subject>` automatically. The usual gitmoji subject format does not apply to this temporary fixup subject.
+## Authorized rewrites only
 
-1. Verify and report the fixup commit:
+Before rewriting, verify the exact range, clean worktree, branch policy and authorization for any affected published history. For autosquash, inspect the plan from `git rebase -i --autosquash <sha>^` starting at the earliest intended target. Confirm each marker maps to the intended commit, especially with duplicate subjects; abort an unexpected plan. Multiple fixups can share one authorized autosquash.
 
-   ```bash
-   git show --stat --oneline HEAD
-   git status --short
-   ```
-
-Do not autosquash unless separately authorized.
-
-## Rewording with an amend commit
-
-To replace an earlier commit message during a later autosquash, create an `amend!` commit. The subject after `amend!` must exactly match the original subject so autosquash can locate it.
-
-```bash
-git commit --allow-empty \
-  -m "amend! <exact original subject>" \
-  -m "<new desired commit message>"
-```
-
-After creating it, report the commit and stop unless the user separately authorized autosquash. Verify the constructed message with `git show -s --format=fuller HEAD`.
-
-## Autosquash
-
-Only after explicit user authorization, rewrite from the target commit:
-
-```bash
-GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <sha>^
-```
-
-`GIT_SEQUENCE_EDITOR=true` accepts Git's generated autosquash plan without opening an editor. Omit it when the user asks to review or edit the rebase plan interactively.
-
-Afterward, verify the rewritten history and worktree:
-
-```bash
-git log --oneline
-git status --short
-```
-
-Do not push without separate explicit authorization. Before any force-push, re-apply repository and user policy; if a stronger restriction makes it user-only or prohibited, stop and report that restriction.
-
-## Multiple fixups
-
-Multiple fixup commits may be batched before one authorized autosquash:
-
-1. Stage each correction explicitly.
-2. Create each fixup against its intended base commit.
-3. Report each fixup hash and target.
-4. Run one autosquash only after the user explicitly asks.
-
-Keep corrections separate when they target different commits or form different logical units.
-
-## Routing examples
-
-- “Commit this verified feature” → use only `SKILL.md`; do not load this reference.
-- “Create a fixup for abc123” → load this reference, create the fixup, then stop.
-- “Reword abc123” → load this reference and create an `amend!` commit; do not autosquash without separate authorization.
-- “Autosquash these fixups” → load this reference, confirm the target range, then perform the authorized rewrite.
-- “Fixup and push it” → create the fixup only; do not autosquash or force push without the distinct required authorization and user-only push step.
+Verify the resulting history, diff and worktree. Rewrite permission does not authorize publication. If publication requires force, stop and follow repository policy for user handoff.

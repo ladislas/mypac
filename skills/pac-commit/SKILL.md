@@ -22,7 +22,7 @@ For authorized or requested PR delivery of GitHub-backed work, read and follow [
 
 ## Conditional history workflows
 
-For an explicit fixup, amend, autosquash, reword, or other history rewrite request, read and follow [FIXUP.md](FIXUP.md) before acting. Do not read `FIXUP.md` for an ordinary normal implementation commit.
+For requested fixups (including review repairs), rewords, amendments, autosquash or other rewrites, follow [FIXUP.md](FIXUP.md) before mutation for target eligibility, authorization and mechanics. Do not read `FIXUP.md` for an ordinary normal implementation commit.
 
 ## Resolve applicable policy first
 
