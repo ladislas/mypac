@@ -81,34 +81,21 @@ For each approved slice:
 
 #### 5a. Create the issue
 
-```bash
-gh issue create \
-  --repo <owner/repo> \
-  --title "<title>" \
-  --body-file <temp-file>
-```
-
-Use the issue body template below.
-
-Apply the `pac:hitl` or `pac:afk` label only if it already exists in the repository. Create the issue first, then add the label conditionally:
+Load [optional issue labels](../pac-github/ISSUE_LABELS.md). Use the issue body template below and the approved parent repository (or confirmed project target without a parent). Set `label_name` to `pac:hitl` or `pac:afk` for this slice. Create first, then apply only an existing label:
 
 ```bash
-issue_url=$(gh issue create \
-  --repo <owner/repo> \
-  --title "<title>" \
-  --body-file <temp-file>)
-
-issue_number=${issue_url##*/}
-label_name="pac:hitl"   # or "pac:afk"
-
-if gh label list --repo <owner/repo> --json name --jq '.[].name' | grep -Fxq "$label_name"; then
-  gh issue edit "$issue_number" --repo <owner/repo> --add-label "$label_name"
-else
-  echo "Warning: expected pac workflow label is missing: $label_name; run /pac-setup-workflows; skipping label"
-fi
+verify_target || exit 1
+create_once || exit 1
+lookup_label
+case $label_state in
+  present)
+    gh issue edit "$issue_number" --repo "$repo" --add-label "$label_name" ||
+      echo "Label edit failed for $issue_url" >&2 ;;
+  absent) echo "Missing $label_name; run /pac-setup-workflows" >&2 ;;
+esac
 ```
 
-If the label does not exist, warn the user to run `/pac-setup-workflows` and skip it — do not fail the run.
+Continue to 5b with the saved issue even if lookup or editing fails. Never create labels.
 
 #### 5b. Wire GraphQL relationships
 

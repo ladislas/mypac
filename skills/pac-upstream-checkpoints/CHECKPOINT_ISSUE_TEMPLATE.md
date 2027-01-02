@@ -4,18 +4,30 @@ Load this file only after the workflow determines that a checkpoint issue should
 
 ## Label
 
-Use the targeted registry result's `checkpoint_label`, defaulting to `pac:upstream-checkpoint`. The canonical color is defined in `extensions/pac-setup-workflows/config.ts`. Create a missing label only after setup approval:
+Load [optional issue labels](../pac-github/ISSUE_LABELS.md). Use the project repository confirmed in step 1, not the upstream source. Set `label_name` from the targeted registry's `checkpoint_label`, defaulting to `pac:upstream-checkpoint`. The issue marker stays `<!-- pac:upstream-checkpoint -->`.
+
+Prepare the issue below first. Set `setup_approved=yes` only with explicit setup approval for this repository and label; otherwise set it to `no`. Use the canonical color from `extensions/pac-setup-workflows/config.ts`.
 
 ```bash
-repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
-checkpoint_label="<resolved checkpoint_label>"
-if ! gh label list --repo "$repo" --json name --jq '.[].name' | grep -Fxq "$checkpoint_label"; then
-  gh label create "$checkpoint_label" --repo "$repo" \
-    --description "pac artifact: upstream inspiration review checkpoint" --color "C2E0C6"
-fi
+verify_target || exit 1
+lookup_label
+label_args=()
+case $label_state in
+  present) label_args=(--label "$label_name") ;;
+  absent)
+    if [[ ${setup_approved:-no} == yes ]]; then
+      if gh label create --repo "$repo" --color C2E0C6 \
+          --description "pac artifact: upstream inspiration review checkpoint" -- "$label_name"; then
+        label_args=(--label "$label_name")
+      else
+        echo "Could not create $label_name; publishing without it" >&2
+      fi
+    else
+      echo "Missing $label_name; skipping unapproved setup" >&2
+    fi ;;
+esac
+create_once "${label_args[@]}" || exit 1
 ```
-
-The issue marker is always `<!-- pac:upstream-checkpoint -->`; it is not the configurable label name. If label creation fails, publish without the label and report the failure.
 
 ## Issue
 
