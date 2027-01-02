@@ -74,6 +74,13 @@ bash -c 'command -v pip'` });
 	assert.equal(result.content[0].text, `yes\nyes\n${interceptedCommandsPath}/python\n${interceptedCommandsPath}/pip\n`);
 });
 
+test("Pi Bash preserves output and exit status through a standalone assignment", async (t) => {
+	const bash = await sessionBash(t);
+	await assert.rejects(bash({ command: 'false; code=$?; echo "$code"; exit "$code"' }), {
+		message: /^1\n+Command exited with code 1$/,
+	});
+});
+
 test("Pi Bash retains timeout and cancellation", async (t) => {
 	const bash = await sessionBash(t);
 	await assert.rejects(bash({ command: "sleep 5", timeout: 0.1 }), /timed out/);
@@ -92,6 +99,19 @@ test("allows python without blocked subcommands", async () => {
 	assert.equal(await getBlockedCommandMessage("python script.py"), null);
 	assert.equal(await getBlockedCommandMessage("python3 --version"), null);
 	assert.equal(await getBlockedCommandMessage(".venv/bin/python script.py"), null);
+});
+
+test("allows standalone assignments but inspects nested and subsequent commands", async () => {
+	for (const command of ["code=$?", "x=1", "x=$(pwd)"]) {
+		assert.equal(await getBlockedCommandMessage(command), null, command);
+	}
+	assert.match(await getBlockedCommandMessage("x=$(pip list)"), /pip is disabled/);
+	assert.match(await getBlockedCommandMessage("x=1; python -m pip"), /python -m pip' is disabled/);
+});
+
+test("treats empty double quotes as empty text in arguments and command names", async () => {
+	assert.equal(await getBlockedCommandMessage('python -c ""'), null);
+	assert.match(await getBlockedCommandMessage('p""ip list'), /pip is disabled/);
 });
 
 test("allows Python examples in heredoc data and quoted arguments", async () => {
