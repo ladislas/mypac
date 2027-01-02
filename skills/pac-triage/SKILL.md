@@ -118,7 +118,7 @@ Query GitHub and present three buckets, oldest first:
 
 1. **Unlabeled** — issues with no labels.
 2. **`pac:needs_triage`** — issues with the canonical triage-needed state label.
-3. **`pac:needs_info` with reporter activity** — issues where the reporter has commented since the last triage-notes comment.
+3. **`pac:needs_info` candidates (activity unverified)** — include every issue with this label. Never infer a reply from `updatedAt`.
 
 Listing requires only issue metadata: number, title, labels, state, age, and a one-line body summary. Do not read comments, linked artifacts, source, or prior out-of-scope decisions merely to build the list. Let the maintainer pick one to triage.
 
@@ -126,12 +126,12 @@ Listing requires only issue metadata: number, title, labels, state, age, and a o
 
 ### 1. Gather context progressively
 
-1. **Resolve the requested action.** Distinguish listing, a simple state override, resuming `pac:needs_info`, a general recommendation, bug readiness, and a genuine scope-boundary decision.
-2. **Read issue metadata and body first.** Include title, body, labels, state, reporter, and the metadata needed for the requested action in one structured read. Do not re-fetch fields already returned through another command or API shape.
+1. **Resolve the requested action.** For listing, stop after the metadata-only queue above. For a simple state override, start with current labels and the requested target state (see Quick state override). Neither action alone resumes triage.
+2. **For triage, read issue metadata and body first.** Get title, body, labels, state, reporter, and any other required metadata in one structured read. Omit fields already available from the queue or earlier reads.
 3. **Ask whether there is enough evidence to perform or recommend the pending action.** If yes, stop gathering. Before each additional read, identify the materially missing fact it must answer.
 4. **Expand only for a specific unresolved question:**
-   - **Listing or simple state override:** current labels and requested target state are normally enough. Do not read comments, linked artifacts, source, or out-of-scope precedent unless the pending transition requires a durable brief, validation, or scope reasoning.
-   - **Resuming `pac:needs_info`:** read prior triage notes and reporter answers after those notes. Preserve established facts and do not re-ask resolved questions. Read code only when it can cheaply answer the specific missing question.
+   - **Simple state override:** skip comments, linked artifacts, source, and precedent unless the requested action requires validation, briefing, or scope reasoning.
+   - **Resuming `pac:needs_info`:** follow Resuming previous sessions below for the selected issue only. Read code only when it can cheaply answer a specific missing question.
    - **Durable PRD or ADR constraints:** follow only the linked PRD/ADR artifacts needed to decide the pending question. An applicable PRD or ADR remains authoritative; the presence of links does not require traversing all of them for every action.
    - **Ready-for-agent bug:** read relevant comments or decisions, then require focused reproduction and relevant code evidence before recommending or preparing `pac:ready_for_agent`.
    - **Out-of-scope decision:** only when a scope-boundary recommendation is genuinely under consideration, search GitHub issues with the `pac:out_of_scope` label for similar precedent. Prefer comments containing `<!-- pac:out-of-scope -->`; fall back to `## Out-of-Scope Decision`, then issue body/comments if no structured artifact exists. Surface likely matches before recommending a new boundary.
@@ -215,9 +215,9 @@ Capture everything resolved during triage under "established so far" so the work
 
 ## Resuming previous sessions
 
-When triaging an issue with prior triage notes:
+When resuming triage, including a selected `pac:needs_info` issue:
 
-1. Read the prior notes.
-2. Check whether the reporter answered any outstanding questions.
-3. Present the updated state before continuing.
-4. Do not re-ask resolved questions.
+1. Locate the latest triage notes and check comment authors and chronology for later replies from the issue reporter. Earlier replies and other authors’ activity (including bots) do not count.
+2. If the notes are missing or ambiguous, or the relevant history is incomplete, report what remains unverified. Stop and ask for clarification if needed. Infer neither a post-notes reply nor silence.
+3. With a clear baseline and complete relevant history, compare later reporter replies with the outstanding questions. Record partial answers; unrelated activity resolves nothing. Recommend returning to `pac:needs_triage` only when the reporter has answered all outstanding questions.
+4. Present established facts and remaining questions before continuing. Do not re-ask resolved questions. Follow the usual confirmation rules before making changes.
