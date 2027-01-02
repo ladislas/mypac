@@ -149,7 +149,7 @@ function formatSessionMeta({ sessionId, sessionName }: FooterRenderData, theme: 
 	return parts.join(theme.fg("dim", " · "));
 }
 
-function formatSessionName(name: string): string {
+export function formatSessionName(name: string): string {
 	return name.replace(/\s*-\s*issue\s+#(\d+)\b/i, " #$1").replace(/\bissue\s+#(\d+)\b/i, "#$1").replace(/\s+/g, " ").trim();
 }
 

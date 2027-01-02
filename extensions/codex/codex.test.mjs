@@ -252,7 +252,7 @@ test("unbound managed Pi reports the actual account and bypasses even a replaced
 		select: async (_, choices) => choices[0], notify: message => notices.push(message),
 		setWorkingMessage() {}, setWorkingVisible() {}, setStatus() {}, theme,
 		setFooter(factory) {
-			footer = factory({ requestRender() {} }, theme, { getGitBranch: () => "main", onBranchChange: () => () => {} });
+			footer = factory({ requestRender() {}, terminal: { setTitle() {} } }, theme, { getGitBranch: () => "main", onBranchChange: () => () => {} });
 		},
 	} });
 	await session.prompt(`/headroom wrap --external --port ${port}`);

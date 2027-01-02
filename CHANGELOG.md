@@ -27,6 +27,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Put the project and Pi activity first in interactive window titles, followed by the short branch and compact session name. Hide free-form workflow instructions, follow theme changes and keep final errors across `/reload`. ([#714](https://github.com/ladislas/mypac/issues/714))
 - Show a color-coded project name, short branch and linked-worktree marker (`WT`) in the Pi footer instead of the full path. Narrow windows keep the checkout visible above the session details. ([#713](https://github.com/ladislas/mypac/issues/713))
 - Hide the Markdown file list in lint output while keeping the file count, summary and diagnostics. ([#706](https://github.com/ladislas/mypac/issues/706))
 - Simplify `pac-explore` in Pi and ChatGPT so exploration can end with clarity alone. Standalone exploration stays read-only; parent workflows retain their limited planning permissions. ([#672](https://github.com/ladislas/mypac/issues/672))
