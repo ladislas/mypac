@@ -256,6 +256,15 @@ test("package helpers run outside the package with conflicting project files", a
 			assert.ok(index.includes(`<location>${filePath}</location>`));
 			return filePath;
 		}
+		const commit = await indexed("pac-commit");
+		const core = await contents(commit);
+		const source = path.join(repoRoot, "skills/pac-commit");
+		assert.equal(core, await readFile(path.join(source, "SKILL.md"), "utf8"));
+		for (const [, reference] of core.matchAll(/\]\(([^)]+\.md)\)/g)) {
+			const installed = path.resolve(path.dirname(commit), reference);
+			assert.equal(await contents(installed), await readFile(path.join(source, reference), "utf8"));
+		}
+
 		const review = await indexed("pac-review");
 		const [, spec] = (await contents(review)).match(/\]\(([^)]+pac-review-standards-spec\/SKILL\.md)\)/);
 		assert.equal(await realpath(path.resolve(path.dirname(review), spec)),
