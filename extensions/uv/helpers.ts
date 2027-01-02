@@ -13,7 +13,7 @@ function literal(node: ShNodes.ShWordNode | ShNodes.ShWordPartNode, quoted = fal
 		case "DblQuoted":
 		case "Word": {
 			if (node.type === "DblQuoted" && node.dollar) return null;
-			const parts = node.parts.map((part) => literal(part, node.type === "DblQuoted" || quoted));
+			const parts = (node.parts ?? []).map((part) => literal(part, node.type === "DblQuoted" || quoted));
 			return parts.includes(null) ? null : parts.join("");
 		}
 		default:
@@ -22,7 +22,7 @@ function literal(node: ShNodes.ShWordNode | ShNodes.ShWordPartNode, quoted = fal
 }
 
 function blockedInvocation(node: ShNodes.ShCallExprNode): string | null {
-	const executable = node.args[0] && literal(node.args[0])?.split("/").pop();
+	const executable = node.args?.[0] && literal(node.args[0])?.split("/").pop();
 	if (!executable) return null;
 	if (["pip", "pip3", "poetry"].includes(executable)) return executable;
 	if (!/^python(?:3(?:\.\d+)?)?$/.test(executable)) return null;
