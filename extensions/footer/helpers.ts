@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { projectColor, shortBranch, type Project } from "../../lib/project-display.ts";
 import type { HeadroomFooterState } from "../headroom/state.ts";
 
 export interface FooterUsageTotals {
@@ -22,7 +23,7 @@ export interface FooterContextUsage {
 }
 
 export interface FooterRenderData {
-	cwd?: string;
+	project?: Project;
 	branch?: string | null;
 	sessionId?: string;
 	sessionName?: string;
@@ -127,21 +128,25 @@ export function formatModelName(model?: FooterModelRef): string {
 	return `${provider}${model.id}`;
 }
 
-export function formatLocationLine(data: Pick<FooterRenderData, "cwd" | "branch" | "sessionId" | "sessionName">): string {
-	if (data.cwd) {
-		let cwd = data.cwd;
-		const home = process.env.HOME || process.env.USERPROFILE;
-		if (home && cwd.startsWith(home)) cwd = `~${cwd.slice(home.length)}`;
-		return data.branch ? `${cwd} · ${data.branch}` : cwd;
-	}
-	return "";
+function renderLocation({ project, branch }: FooterRenderData, theme: any): string {
+	if (!project) return "";
+	const color = projectColor(project.path, theme);
+	const label = ` ${project.name} `;
+	const badge = color
+		? `\x1b[48;2;${color.rgb.join(";")}m\x1b[38;2;0;0;0m\x1b[1m${label}\x1b[0m`
+		: theme.fg("text", `\x1b[1m${label}\x1b[22m`);
+	const symbol = process.env.TERM === "dumb" ? "@" : "⎇";
+	const parts = [badge];
+	if (branch) parts.push(theme.fg("accent", `${symbol} ${shortBranch(branch)}`));
+	if (project.linked) parts.push(theme.fg("success", "WT"));
+	return parts.join(" ");
 }
 
-function formatSessionMeta(data: Pick<FooterRenderData, "sessionId" | "sessionName">): string {
+function formatSessionMeta({ sessionId, sessionName }: FooterRenderData, theme: any): string {
 	const parts: string[] = [];
-	if (data.sessionId) parts.push(data.sessionId.slice(0, 8));
-	if (data.sessionName) parts.push(formatSessionName(data.sessionName));
-	return parts.join(" · ");
+	if (sessionId) parts.push(theme.fg("dim", sessionId.slice(0, 8)));
+	if (sessionName) parts.push(theme.fg("text", formatSessionName(sessionName)));
+	return parts.join(theme.fg("dim", " · "));
 }
 
 function formatSessionName(name: string): string {
@@ -159,8 +164,8 @@ function renderTokenBar(tokens: number, contextWindow: number, theme: any): stri
 
 export function renderFooterLines(data: FooterRenderData, width: number, theme: any): string[] {
 	const safeWidth = Math.max(1, width);
-	const location = formatLocationLine(data);
-	const sessionMeta = formatSessionMeta(data);
+	const location = renderLocation(data, theme);
+	const sessionMeta = formatSessionMeta(data, theme);
 	const modelLine = buildModelSegments(data, theme).join(theme.fg("dim", " · "));
 	const headroomSegment = buildHeadroomSegment(data, theme);
 	const contextSegment = buildContextSegment(data, theme);
@@ -170,8 +175,13 @@ export function renderFooterLines(data: FooterRenderData, width: number, theme: 
 	const budgetLine = [statusWithPercent, contextSegment].filter((segment): segment is string => Boolean(segment)).join(theme.fg("dim", " · "));
 	const usageParts = buildFooterUsageParts(data.providerUsage, headroomSegment, theme, data.thinkingLevel);
 
-	const parts = { location, sessionMeta, modelLine, budgetLine, usageParts };
-	const lines = renderWideLines(parts, safeWidth, theme) ?? renderNarrowLines(parts, safeWidth, theme);
+	const lines: string[] = [];
+	const first = joinColumns(location, sessionMeta, safeWidth);
+	if (first) lines.push(first);
+	else if (location && sessionMeta) lines.push(location, sessionMeta);
+
+	lines.push(joinColumns(budgetLine, modelLine, safeWidth) ?? [budgetLine, modelLine].filter(Boolean).join(theme.fg("dim", " · ")));
+	if (usageParts) lines.push(renderUsageLine(usageParts, safeWidth, theme));
 	return lines.map((line) => truncateFooter(line, safeWidth, theme));
 }
 
@@ -214,55 +224,6 @@ function buildContextPercentSegment(data: FooterRenderData, theme: any): string 
 	if (tokens === null || tokens === undefined || contextWindow <= 0) return null;
 	const percent = ((tokens / contextWindow) * 100).toFixed(1);
 	return theme.fg("dim", `${percent}%/${formatTokens(contextWindow)}`);
-}
-
-interface RenderParts {
-	location: string;
-	sessionMeta: string;
-	modelLine: string;
-	budgetLine: string;
-	usageParts: { left: string; windows: string[]; right?: string } | null;
-}
-
-function renderWideLines(parts: RenderParts, width: number, theme: any): string[] | null {
-	const lines: string[] = [];
-	const first = joinFirstLine(theme.fg("dim", parts.location), theme.fg("dim", parts.sessionMeta), width, theme);
-	if (!first) return null;
-	if (parts.location) lines.push(first);
-
-	const budgetModelLine = joinColumns(parts.budgetLine, parts.modelLine, width);
-	if (!budgetModelLine) return null;
-	lines.push(budgetModelLine);
-
-	if (parts.usageParts) {
-		lines.push(renderUsageLine(parts.usageParts, width, theme));
-	}
-
-	return lines;
-}
-
-function renderNarrowLines(parts: RenderParts, width: number, theme: any): string[] {
-	const lines: string[] = [];
-	if (parts.location) lines.push(theme.fg("dim", parts.location));
-	if (parts.sessionMeta) lines.push(theme.fg("dim", parts.sessionMeta));
-	lines.push([parts.budgetLine, parts.modelLine].filter(Boolean).join(theme.fg("dim", " · ")));
-
-	if (parts.usageParts) {
-		lines.push(renderUsageLine(parts.usageParts, width, theme));
-	}
-
-	return lines;
-}
-
-function joinFirstLine(left: string, right: string, width: number, theme: any): string | null {
-	const minGap = 4;
-	const minLocationWidth = 4;
-	const rightWidth = visibleWidth(right);
-	if (!left || !right || visibleWidth(left) + minGap + rightWidth <= width) return joinColumns(left, right, width);
-	if (minLocationWidth + minGap + rightWidth > width) return null;
-
-	const truncatedLeft = truncateFooter(left, width - minGap - rightWidth, theme);
-	return truncatedLeft + " ".repeat(width - visibleWidth(truncatedLeft) - rightWidth) + right;
 }
 
 function joinColumns(left: string, right: string, width: number): string | null {

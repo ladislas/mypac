@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { resolveProject } from "../../lib/project-display.ts";
 import { renderFooterLines, sumUsageFromEntries, type FooterProviderUsage } from "./helpers.ts";
 import { HEADROOM_FOOTER_STATE_EVENT, parseHeadroomFooterState, type HeadroomFooterState } from "../headroom/state.ts";
 import { codexUsage, detectUsageProvider, fetchProviderUsage } from "./usage.ts";
@@ -25,6 +26,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.mode !== "tui") return;
 
 		ctx.ui.setFooter((tui, theme, footerData) => {
+			const project = resolveProject(ctx.sessionManager.getCwd());
 			let latestUsage: FooterProviderUsage | null = null;
 			let usageProvider: ReturnType<typeof detectUsageProvider> = null;
 			let refreshTimer: ReturnType<typeof setInterval> | undefined;
@@ -103,7 +105,7 @@ export default function (pi: ExtensionAPI) {
 				render(width: number): string[] {
 					return renderFooterLines(
 						{
-							cwd: ctx.sessionManager.getCwd(),
+							project,
 							branch: footerData.getGitBranch(),
 							sessionId: ctx.sessionManager.getSessionId(),
 							sessionName: ctx.sessionManager.getSessionName(),

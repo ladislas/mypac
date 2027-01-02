@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import {
-	formatLocationLine,
 	formatModelName,
 	formatStatusSegment,
 	getBudgetColor,
@@ -48,48 +47,49 @@ test("formatModelName includes provider when available", () => {
 	assert.equal(formatModelName({ provider: "openai-codex", id: "gpt-5.5", reasoning: true }), "openai-codex/gpt-5.5");
 });
 
-test("formatLocationLine separates cwd and branch without parentheses", () => {
-	const home = process.env.HOME || process.env.USERPROFILE;
-	assert.ok(home);
-	assert.equal(
-		formatLocationLine({ cwd: `${home}/dev/ladislas/mypac`, branch: "ladislas/feature/footer_token-budget-indicators" }),
-		"~/dev/ladislas/mypac · ladislas/feature/footer_token-budget-indicators",
-	);
-});
+const project = { path: "/tmp/project", name: "project", linked: false };
 
 const ansiTheme = {
 	fg: (color, text) => text ? `\x1b[${color === "dim" ? 90 : 32}m${text}\x1b[39m` : "",
 };
 
-test("long location is truncated to keep session metadata on the first line", () => {
-	const home = process.env.HOME || process.env.USERPROFILE;
-	assert.ok(home);
-
-	const lines = renderFooterLines(
-		{
-			cwd: `${home}/dev/ladislas/mypac`,
-			branch: "ladislas/bugfix/423-bootstrap_uv_ordering",
-			sessionId: "01a05268abcdef",
-			sessionName: "llat - issue #423",
-			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
-			usingSubscription: false,
-		},
-		80,
-		ansiTheme,
-	);
-
-	assert.equal(lines.length, 2);
-	assert.equal(visibleWidth(lines[0]), 80);
-	assert.match(stripVTControlCharacters(lines[0]), /…    01a05268 · llat #423$/);
-	assert.ok(lines[0].includes(ansiTheme.fg("dim", "…")));
-	assert.doesNotMatch(lines[0], /bootstrap_uv_ordering/);
+test("project and full short branch take priority over right-aligned session metadata", () => {
+	const data = {
+		project: { ...project, name: "試 project", linked: true },
+		branch: "ladislas/bugfix/423-bootstrap_uv_ordering",
+		sessionId: "01a05268abcdef",
+		sessionName: "llat - issue #423",
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
+		usingSubscription: false,
+	};
+	const theme = { ...ansiTheme, getFgAnsi: () => "\x1b[38;2;0;0;0m" };
+	const symbol = process.env.TERM === "dumb" ? "@" : "⎇";
+	const left = ` 試 project  ${symbol} bugfix/423-bootstrap_uv_ordering WT`;
+	const right = "01a05268 · llat #423";
+	const exact = visibleWidth(left + "    " + right);
+	for (const width of [exact, exact + 20]) {
+		const [line] = renderFooterLines(data, width, theme);
+		assert.equal(visibleWidth(line), width);
+		assert.equal(stripVTControlCharacters(line), left + " ".repeat(width - exact + 4) + right);
+		assert.ok(line.includes("\x1b[48;2;"));
+		assert.ok(line.includes(ansiTheme.fg("dim", "01a05268")));
+	}
+	const [first, second] = renderFooterLines(data, exact - 1, theme);
+	assert.equal(stripVTControlCharacters(first), left);
+	assert.equal(stripVTControlCharacters(second), right);
+	for (let width = 1; width < visibleWidth(left); width++) {
+		const [line] = renderFooterLines(data, width, theme);
+		assert.ok(visibleWidth(line) <= width);
+		assert.match(stripVTControlCharacters(line), /^[^…]*…$/);
+		assert.match(line, /\x1b\[90m…\x1b\[(?:39|0)m/);
+	}
 });
 
 test("genuinely narrow footer keeps session metadata on its own line", () => {
 	const theme = { fg: (_color, text) => text };
 	const lines = renderFooterLines(
 		{
-			cwd: "/tmp/project",
+			project,
 			branch: "long-branch-name",
 			sessionId: "01a05268abcdef",
 			sessionName: "llat - issue #423",
@@ -108,7 +108,7 @@ test("genuinely narrow footer keeps session metadata on its own line", () => {
 test("narrow footer dims every clipped row, including a cut inside the colored context bar", () => {
 	const lines = renderFooterLines(
 		{
-			cwd: "/tmp/project",
+			project,
 			branch: "long-branch-name",
 			sessionName: "long session description",
 			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
@@ -133,7 +133,7 @@ test("narrow footer dims every clipped row, including a cut inside the colored c
 
 test("wide provider and Headroom row clips only below the exact-fit width", () => {
 	const data = {
-		cwd: "/tmp/project",
+		project,
 		sessionId: "abcd",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalCost: 0 },
 		usingSubscription: false,

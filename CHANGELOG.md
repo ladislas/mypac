@@ -27,6 +27,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Show a color-coded project name, short branch and linked-worktree marker (`WT`) in the Pi footer instead of the full path. Narrow windows keep the checkout visible above the session details. ([#713](https://github.com/ladislas/mypac/issues/713))
 - Hide the Markdown file list in lint output while keeping the file count, summary and diagnostics. ([#706](https://github.com/ladislas/mypac/issues/706))
 - Simplify `pac-explore` in Pi and ChatGPT so exploration can end with clarity alone. Standalone exploration stays read-only; parent workflows retain their limited planning permissions. ([#672](https://github.com/ladislas/mypac/issues/672))
 - Consolidate `pac-commit` into one workflow and load the gitmoji shortlist only when the emoji choice is unclear. ([#671](https://github.com/ladislas/mypac/issues/671))

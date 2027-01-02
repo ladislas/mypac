@@ -54,9 +54,11 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 			},
 		},
 	};
+	let branch = "main";
+	let onChange;
 	const footerData = {
-		getGitBranch: () => "main",
-		onBranchChange: () => () => {},
+		getGitBranch: () => branch,
+		onBranchChange: callback => { onChange = callback; return () => { onChange = undefined; }; },
 	};
 	const tui = { requestRender: () => { renderRequests++; } };
 	const theme = { fg: (_color, text) => text };
@@ -67,6 +69,7 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 
 	return {
 		eventBus, footer, footerCalls,
+		changeBranch(name) { branch = name; onChange?.(); },
 		get renderRequests() { return renderRequests; },
 		selectModel(provider) {
 			const previousModel = ctx.model;
@@ -78,6 +81,27 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 		},
 	};
 }
+
+test("footer refreshes the branch and session name without resolving the checkout again", t => {
+	let reads = 0;
+	let name;
+	const harness = createHarness("tui", {
+		getCwd: () => { reads++; return "/repo"; },
+		getSessionId: () => "123456789",
+		getSessionName: () => name,
+		getEntries: () => [],
+	});
+	t.after(() => harness.shutdown());
+	assert.match(harness.footer.render(80)[0], /main/);
+	const requests = harness.renderRequests;
+	name = "lwot - issue #713";
+	harness.changeBranch("me/feature/713");
+	assert.ok(harness.renderRequests > requests);
+	assert.match(harness.footer.render(80)[0], /feature\/713 +12345678 · lwot #713$/);
+	harness.changeBranch("detached");
+	assert.match(harness.footer.render(80)[0], /detached/);
+	assert.equal(reads, 1);
+});
 
 test("footer updates Headroom indicator from shared event bus", () => {
 	const harness = createHarness();

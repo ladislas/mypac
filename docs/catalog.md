@@ -8,7 +8,7 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 | --- | --- | --- |
 | [`codex`](../extensions/codex/) | `/codex` (opt-in: `MYPAC_MANAGED_CODEX=1`) | Manage named Codex accounts, repository and global defaults, and session overrides. See [requirements](integrations.md#managed-codex-accounts-opt-in) and [limits](integrations.md#coverage-and-limits). |
 | [`context`](../extensions/context/) | `/context` | Loaded-context and skill visibility |
-| [`footer`](../extensions/footer/) | Footer | Model, context, cache, cost, and provider-usage status |
+| [`footer`](../extensions/footer/) | Footer | Color-coded project, short branch and `WT` for linked worktrees; session, model, context, cache, cost and provider usage |
 | [`headroom`](../extensions/headroom/) | `/headroom` | Optional local Headroom proxy lifecycle and status |
 | [`notify`](../extensions/notify/) | `/notify-test`, background behavior | Terminal notifications with [assistant text previews](#notification-previews) |
 | [`pac-setup-workflows`](../extensions/pac-setup-workflows/) | `/pac-setup-workflows` | GitHub workflow label inspection and setup |
