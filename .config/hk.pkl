@@ -5,7 +5,7 @@ hooks {
     ["commit-msg"] {
         steps {
             ["check-commit-message"] {
-                check = "scripts/check-commit-message.sh {{commit_msg_file}}"
+                check = "scripts/check-commit-message.sh {{commit_msg_file}} && scripts/prevent-fixup-merge.sh commit-msg"
             }
         }
     }
@@ -14,14 +14,6 @@ hooks {
         steps {
             ["prevent-fixup-merge"] {
                 check = "scripts/prevent-fixup-merge.sh pre-push"
-            }
-        }
-    }
-
-    ["pre-merge-commit"] {
-        steps {
-            ["prevent-fixup-merge"] {
-                check = "scripts/prevent-fixup-merge.sh"
             }
         }
     }
