@@ -67,6 +67,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Allow requested fixups on eligible published PR commits and authorized ordinary pushes without granting permission to rewrite history. ([#667](https://github.com/ladislas/mypac/issues/667))
 - Match full label names case-insensitively across all pages for issue creation, breakdowns and upstream checkpoints. Failed lookups skip optional labels without triggering setup or repeat publication. ([#666](https://github.com/ladislas/mypac/issues/666))
 - List all `pac:needs_info` candidates as unverified in `pac-triage`. Check reporter answers only when resuming the selected issue. ([#665](https://github.com/ladislas/mypac/issues/665))
 - Clarify that Pi saves a new slidedeck once and refines only a validated copy, leaving the original intact. ([#664](https://github.com/ladislas/mypac/issues/664))

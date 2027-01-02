@@ -126,4 +126,4 @@ Only when the user explicitly asks for a Standards review, Spec review, or Stand
 
 ### Fix reviewed findings
 
-Only when the user is actually entering a workflow that applies fixes to review findings, load [FIX_FINDINGS.md](FIX_FINDINGS.md) before editing. Do not read or load `FIX_FINDINGS.md` for a read-only review. The reference owns blame targeting, atomic fixups, uncommitted-review handling, and history-safety procedure.
+Only when the user is actually entering a workflow that applies fixes to review findings, load [FIX_FINDINGS.md](FIX_FINDINGS.md) before editing. Do not read or load `FIX_FINDINGS.md` for a read-only review. It covers blame and uncommitted work and routes committed repairs to the fixup procedure.

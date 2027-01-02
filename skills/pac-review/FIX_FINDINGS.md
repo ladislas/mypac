@@ -6,12 +6,10 @@ Load this reference only when the user requests applying review findings, includ
 
 For each independent finding:
 
-1. Before editing, run `git blame <file> -L <start>,<end>` on the finding’s lines.
-2. Select the commit that introduced the defective line or behavior. Do not target a convenient later commit merely because it touched the file.
+1. Before editing, use `git blame -L <start>,<end> -- <file>` and the diff to identify the commit that introduced the defect.
+2. Load [pac-commit](../pac-commit/SKILL.md) and follow [FIXUP.md](../pac-commit/FIXUP.md) now for authorization and target eligibility, then throughout staging, commit and any authorized publication.
 3. Apply and verify the smallest fix; follow [pac-tdd](../pac-tdd/SKILL.md) for behavior-changing fixes.
-4. Create one atomic `git commit --fixup <target-sha>` for that finding. Do not combine fixes with different blame targets.
-
-Load [pac-commit](../pac-commit/SKILL.md) when the verified fix is ready to commit and follow its fixup procedure.
+4. Create one atomic fixup per finding and target. Never combine different blame targets.
 
 ## Uncommitted changes
 
@@ -29,10 +27,6 @@ Before editing, retain the original staged diff and relevant working-tree conten
 
 After fixing, verify the staged diff is unchanged and the working-tree delta contains only the intended fix while preserving unrelated edits (including untracked files). Report the verification and that fixes remain unstaged; do not claim the original reviewed baseline was staged.
 
-## History safety
+## Report
 
-- Never run `git rebase --autosquash` automatically or rewrite history without explicit user approval.
-- Never force push. If a later workflow requires one, stop and ask the user to perform it.
-- Do not amend or retarget unrelated commits.
-
-After all fixes, report each fix, its verification, each fixup commit and target SHA, or the staged/unstaged state for uncommitted work. Ask whether to continue fixing or leave the fixups as-is only when that next action is not already authorized. Offer autosquash only as a user-authorized next step; do not execute it automatically.
+Report each fix, verification, fixup and target SHA or the staged/unstaged state of uncommitted work. Distinguish local fixes from verified publication and report blockers. Continue only within the caller's authorization. Never force push from this workflow.
