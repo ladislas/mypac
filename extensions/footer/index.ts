@@ -23,11 +23,12 @@ export default function (pi: ExtensionAPI) {
 	let activeFooter: { title: ReturnType<typeof installTitle>; selectProvider: (modelProvider: string | undefined) => void; dispose: () => void } | undefined;
 	let headroomState: HeadroomFooterState = { status: "not_started" };
 
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", (event, ctx) => {
 		if (ctx.mode !== "tui") return;
 
 		ctx.ui.setFooter((tui, theme, footerData) => {
-			const project = resolveProject(ctx.sessionManager.getCwd());
+			const cwd = ctx.sessionManager.getCwd();
+			const project = resolveProject(cwd);
 			let latestUsage: FooterProviderUsage | null = null;
 			let usageProvider: ReturnType<typeof detectUsageProvider> = null;
 			let refreshTimer: ReturnType<typeof setInterval> | undefined;
@@ -80,7 +81,7 @@ export default function (pi: ExtensionAPI) {
 				refreshUsage();
 				tui.requestRender();
 			});
-			const title = installTitle(tui.terminal, theme, project, ctx.sessionManager, footerData);
+			const title = installTitle(tui.terminal, theme, project, ctx.sessionManager, footerData, cwd, event.reason === "reload");
 			const unsubscribeBranch = footerData.onBranchChange(() => {
 				title.refresh();
 				tui.requestRender();
@@ -98,7 +99,6 @@ export default function (pi: ExtensionAPI) {
 				requestId++;
 				clearInterval(refreshTimer);
 				unsubscribeBranch();
-				title.dispose();
 				unsubscribeHeadroom();
 				unsubscribeCodex();
 			}
@@ -106,8 +106,11 @@ export default function (pi: ExtensionAPI) {
 			activeFooter = { title, selectProvider, dispose };
 			selectProvider(ctx.model?.provider);
 			return {
-				dispose,
-				invalidate() {},
+				dispose() {
+					title.dispose();
+					dispose();
+				},
+				invalidate: title.refresh,
 				render(width: number): string[] {
 					return renderFooterLines(
 						{
@@ -131,6 +134,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 
+	pi.on("session_info_changed", () => activeFooter?.title.refresh());
 	pi.on("agent_start", () => activeFooter?.title.start());
 	pi.on("agent_before_settle", event => activeFooter?.title.beforeSettle(event.outcome === "error"));
 	pi.on("agent_settled", event => activeFooter?.title.settle(event.aborted));

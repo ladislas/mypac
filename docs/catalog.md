@@ -24,12 +24,14 @@ mypac groups reusable Pi assets by how they affect a session. Repo-local prompts
 
 ### Window title
 
-In regular and fullscreen Pi, `🟠 mypac ⏳ · feature/714 · lwot #714` puts the project and activity first. Linked worktrees share the checkout’s project color. Missing colors, branches and session names are omitted. Compact names are display-only; `/resume` still shows the saved name.
+In regular and fullscreen Pi, `🟠 mypac ⏳ · feature/714 · lwot #714` puts the project and activity first. Linked worktrees share the checkout’s project color. Missing colors, branches and session names are omitted. The circle follows theme changes. Compact names are display-only; `/resume` still shows the saved name.
+
+Pi stores no name origin. The title treats `lwot - …` and `llat - …` as workflow names, showing only the prefix unless the suffix is an issue or PR reference. This also protects older sessions. Other manual names appear as entered.
 
 - 🌱 New conversation, before the first user message.
 - ⏳ Working, including automatic retries and queued continuations.
 - 💬 Waiting for input, including a blocking dialog, a completed response or an interruption. This does not imply task success.
-- ❌ Final technical error after automatic recovery ends. Starting another run or changing sessions clears it.
+- ❌ Final technical error after automatic recovery ends. Reloading extensions keeps the error. Starting another run or changing sessions clears it.
 
 ### Notification previews
 

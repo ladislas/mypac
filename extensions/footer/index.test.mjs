@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
+import { buildWorkflowSessionName } from "../session-names/helpers.ts";
 import registerFooterExtension from "./index.ts";
 import { HEADROOM_FOOTER_STATE_EVENT } from "../headroom/state.ts";
 
@@ -71,7 +72,13 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 	const footer = footerFactory?.(tui, theme, footerData);
 
 	return {
-		eventBus, footer, footerCalls, titles, setTitle, terminal: tui.terminal,
+		eventBus, footer, footerCalls, theme, titles, setTitle, terminal: tui.terminal,
+		rebind(reason) {
+			events.clear();
+			registerFooterExtension(pi);
+			events.get("session_start")({ type: "session_start", reason }, ctx);
+			this.footer = footerFactory(tui, theme, footerData);
+		},
 		emit(type, data = {}) { events.get(type)?.({ type, ...data }, ctx); },
 		changeBranch(name) { branch = name; onChange?.(); },
 		get renderRequests() { return renderRequests; },
@@ -86,10 +93,11 @@ function createHarness(mode = "tui", sessionManager, provider = "openai", manage
 	};
 }
 
-test("title replaces Pi startup and rename writes, follows the branch and releases the terminal", t => {
+test("title replaces Pi startup and rename writes, follows the branch and releases the terminal", async t => {
 	let name;
 	const h = createHarness("tui", {
 		getCwd: () => "/repo",
+		getSessionId: () => "one",
 		getBranch: () => [{ type: "message", message: { role: "user", content: "private" } }],
 		getSessionName: () => name,
 	});
@@ -98,6 +106,7 @@ test("title replaces Pi startup and rename writes, follows the branch and releas
 	assert.deepEqual(h.titles, ["repo 💬 · main"]);
 	name = "lwot - issue #714";
 	h.terminal.setTitle("π - lwot - issue #714 - repo");
+	h.emit("session_info_changed", { name });
 	assert.equal(h.titles.at(-1), "repo 💬 · main · lwot #714");
 	h.changeBranch("me/feature/714");
 	assert.equal(h.titles.at(-1), "repo 💬 · feature/714 · lwot #714");
@@ -106,9 +115,87 @@ test("title replaces Pi startup and rename writes, follows the branch and releas
 	assert.equal(h.titles.at(-1), "repo 💬 · manual name");
 	name = undefined;
 	h.terminal.setTitle("π - repo");
+	h.emit("session_info_changed", { name });
 	assert.equal(h.titles.at(-1), "repo 💬");
 	h.shutdown();
+	h.footer.dispose();
+	await Promise.resolve();
 	assert.equal(h.terminal.setTitle, h.setTitle);
+});
+
+test("workflow titles never expose free-form names, even between Pi's native write and the rename event", t => {
+	const session = SessionManager.inMemory("/repo");
+	const h = createHarness("tui", session);
+	t.after(() => h.shutdown());
+	for (const [name, expected] of [
+		[buildWorkflowSessionName("lwot", "private instruction"), "lwot"],
+		[buildWorkflowSessionName("llat", "https://github.com/me/repo\nprivate task"), "llat"],
+		["lwot - issue #714 private details", "lwot"],
+		["lwot - issue #714", "lwot #714"],
+		["llat - PR #717", "llat - PR #717"],
+		["lwot - #714", "lwot - #714"],
+		["Manual - issue #714", "Manual - issue #714"],
+	]) {
+		session.appendSessionInfo(name);
+		const count = h.titles.length;
+		h.terminal.setTitle(`π - ${name} - repo`);
+		assert.equal(h.titles.length, count);
+		h.emit("session_info_changed", { name });
+		assert.equal(h.titles.at(-1), `repo 🌱 · main · ${expected}`);
+		assert.equal(session.getSessionName(), name);
+	}
+	h.terminal.setTitle("π - another extension");
+	assert.equal(h.titles.at(-1), "π - another extension");
+});
+
+test("invalidation updates the title only when the project circle changes", async t => {
+	const { loadThemeFromPath } = await import(new URL("./modes/interactive/theme/theme.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
+	const h = createHarness();
+	t.after(() => h.shutdown());
+	for (const name of ["nightowl", "nord"]) {
+		const theme = loadThemeFromPath(`themes/${name}.json`, "truecolor");
+		h.theme.getFgAnsi = key => theme.getFgAnsi(key);
+		h.footer.invalidate();
+		h.footer.invalidate();
+	}
+	assert.equal(h.titles.length, 3);
+	assert.notEqual(h.titles[1], h.titles[2]);
+});
+
+test("reload suppresses Pi's synchronous reset and carries only the same session's final error", async t => {
+	const h = createHarness();
+	t.after(() => h.shutdown());
+	h.emit("agent_start");
+	h.emit("agent_before_settle", { outcome: "error" });
+	h.emit("agent_settled", { aborted: false });
+	const count = h.titles.length;
+	h.footer.dispose();
+	h.terminal.setTitle("π - repo");
+	await Promise.resolve();
+	assert.equal(h.terminal.setTitle, h.setTitle);
+	h.emit("session_shutdown", { reason: "reload" });
+	h.rebind("reload");
+	assert.equal(h.titles.at(-1), "repo ❌ · main");
+	assert.equal(h.titles.length, count);
+	h.emit("session_shutdown", { reason: "new" });
+	h.footer.dispose();
+	h.terminal.setTitle("π - repo");
+	h.rebind("new");
+	assert.deepEqual(h.titles.slice(count), ["repo 🌱 · main"]);
+});
+
+test("a reload with a different session ID cannot inherit an error", async t => {
+	const session = SessionManager.inMemory("/repo");
+	const h = createHarness("tui", session);
+	t.after(() => h.shutdown());
+	h.emit("agent_start");
+	h.emit("agent_before_settle", { outcome: "error" });
+	h.emit("agent_settled", { aborted: false });
+	h.footer.dispose();
+	await Promise.resolve();
+	session.newSession();
+	h.rebind("reload");
+	assert.equal(h.titles.at(-1), "repo 🌱 · main");
 });
 
 test("title stays working across retries and continuations, with temporary prompt overrides", t => {
