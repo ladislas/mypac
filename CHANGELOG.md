@@ -67,6 +67,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Fixed
 
+- Match full label names case-insensitively across all pages for issue creation, breakdowns and upstream checkpoints. Failed lookups skip optional labels without triggering setup or repeat publication. ([#666](https://github.com/ladislas/mypac/issues/666))
 - List all `pac:needs_info` candidates as unverified in `pac-triage`. Check reporter answers only when resuming the selected issue. ([#665](https://github.com/ladislas/mypac/issues/665))
 - Clarify that Pi saves a new slidedeck once and refines only a validated copy, leaving the original intact. ([#664](https://github.com/ladislas/mypac/issues/664))
 - Keep new `/context` and `/pac-setup-workflows` reports out of session history and model requests. Show them in Pi’s UI or on stderr without mixing them into machine-readable stdout. ([#663](https://github.com/ladislas/mypac/issues/663))

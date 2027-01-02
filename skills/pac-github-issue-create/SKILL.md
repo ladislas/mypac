@@ -84,40 +84,24 @@ Turn the provided note into a useful GitHub issue with:
 
    If intent is ambiguous, keep the flow lightweight: either ask one concise follow-up question if it would materially improve the issue, or create the issue without a pac state label.
 
-7. Check whether the inferred label exists before using it.
+7. Before publication, load [optional issue labels](../pac-github/ISSUE_LABELS.md). Confirm step 3 matches the intended project remote. Set `label_name` to the inferred label or an empty string. Never create labels.
 
-   Prefer querying labels explicitly:
-
-   ```bash
-   gh label list --repo <owner/repo> --json name --jq '.[].name'
-   ```
-
-   If the inferred pac label is missing, create the issue without that label and warn clearly:
-
-   ```text
-   Expected pac workflow label is missing: <label>
-   Run /pac-setup-workflows to create or migrate pac workflow labels.
-   ```
-
-   Do not create missing labels from this skill.
-
-8. Create the issue with `gh issue create` against the current repository.
-
-   Prefer passing the repo explicitly:
+8. Create once, passing a label only when confirmed present:
 
    ```bash
-   gh issue create --repo <owner/repo> --title "<title>" --body-file <temp-file>
+   verify_target || exit 1
+   label_args=()
+   if [[ -n $label_name ]]; then
+     lookup_label
+     case $label_state in
+       present) label_args=(--label "$label_name") ;;
+       absent) echo "Missing $label_name; run /pac-setup-workflows" >&2 ;;
+     esac
+   fi
+   create_once "${label_args[@]}" || exit 1
    ```
 
-   When an inferred pac state label exists, pass it explicitly:
-
-   ```bash
-   gh issue create --repo <owner/repo> --title "<title>" --body-file <temp-file> --label "<pac-label>"
-   ```
-
-   Use a temp file for the body when that is simpler than shell escaping.
-
-9. Return the created issue URL to the user. Include the applied pac state label, or note that no pac state label was applied.
+9. Return the issue URL and applied label or reason for skipping it.
 
 ## Linked issues
 
