@@ -20,7 +20,8 @@ lookup_label() {
        if length == 1 and (.[0] | type == "array" and length > 0 and
           all(.[]; type == "array" and all(.[];
             type == "object" and (.name | type == "string" and test("\\S")))))
-       then if any(.[0][][]; .name == $name) then "present" else "absent" end
+       then if any(.[0][][]; (.name | ascii_downcase) == ($name | ascii_downcase))
+            then "present" else "absent" end
        else error("invalid label pages") end' <<< "$pages"); then
     return 0
   fi
