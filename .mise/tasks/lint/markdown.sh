@@ -13,5 +13,5 @@ if ((${#existing_files[@]} == 0)); then
   exit 0
 fi
 
-markdownlint-cli2 "${existing_files[@]}"
+markdownlint-cli2 "${existing_files[@]}" | sed '/^Finding: /d'
 bash scripts/check-markdownlint-changelog.sh

@@ -27,6 +27,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Hide the Markdown file list in lint output while keeping the file count, summary and diagnostics. ([#706](https://github.com/ladislas/mypac/issues/706))
 - Simplify `pac-explore` in Pi and ChatGPT so exploration can end with clarity alone. Standalone exploration stays read-only; parent workflows retain their limited planning permissions. ([#672](https://github.com/ladislas/mypac/issues/672))
 - Consolidate `pac-commit` into one workflow and load the gitmoji shortlist only when the emoji choice is unclear. ([#671](https://github.com/ladislas/mypac/issues/671))
 - Upgrade `agent-browser` to 0.45.1 and `pi-agent-browser-native` to 0.9.101 together. Sync sets `ephemeral` mode, but neither it nor `fresh` guarantees sign-out. The extension no longer enforces cross-checkout restrictions on managed sessions and saved state. See [#686](https://github.com/ladislas/mypac/issues/686). Restart Pi after upgrading. ([#684](https://github.com/ladislas/mypac/issues/684))
