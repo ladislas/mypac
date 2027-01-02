@@ -27,6 +27,7 @@ Versioned sections should match the Git tags and GitHub releases published for t
 
 ### Changed
 
+- Consolidate `pac-commit` into one workflow and load the gitmoji shortlist only when the emoji choice is unclear. ([#671](https://github.com/ladislas/mypac/issues/671))
 - Upgrade `agent-browser` to 0.45.1 and `pi-agent-browser-native` to 0.9.101 together. Sync sets `ephemeral` mode, but neither it nor `fresh` guarantees sign-out. The extension no longer enforces cross-checkout restrictions on managed sessions and saved state. See [#686](https://github.com/ladislas/mypac/issues/686). Restart Pi after upgrading. ([#684](https://github.com/ladislas/mypac/issues/684))
 - Refresh the exact mise pins, including Node 26 and hk 2, and remove the markdownlint trust exception. Run `./scripts/install.sh` to update the checkout, global tools and hooks. ([#679](https://github.com/ladislas/mypac/issues/679))
 

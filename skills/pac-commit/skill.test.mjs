@@ -5,9 +5,9 @@ import test from "node:test";
 const skillUrl = new URL("./SKILL.md", import.meta.url);
 const deliveryUrl = new URL("./PR_DELIVERY.md", import.meta.url);
 
-test("commit skill references existing conditional procedures", async () => {
+test("commit skill links to its conditional references", async () => {
 	const core = await readFile(skillUrl, "utf8");
-	for (const reference of ["FIXUP.md", "PR_DELIVERY.md"]) {
+	for (const reference of ["FIXUP.md", "GITMOJI.md", "PR_DELIVERY.md"]) {
 		assert.ok(core.includes(`](${reference})`), `${reference} must be linked`);
 		assert.ok((await readFile(new URL(reference, skillUrl), "utf8")).trim());
 	}
